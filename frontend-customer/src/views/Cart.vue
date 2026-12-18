@@ -370,7 +370,7 @@ import { Delete, Plus, WarningFilled, Edit } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { useCartStore } from '@/stores/cart'
 import { useUserStore } from '@/stores/user'
-import { addressApi, orderApi, couponApi } from '@/api'
+import { addressApi, orderApi, couponApi, configApi } from '@/api'
 
 const router = useRouter()
 const cartStore = useCartStore()
@@ -380,8 +380,26 @@ const userStore = useUserStore()
 const defaultImg = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMzAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMzAwIiBoZWlnaHQ9IjMwMCIgZmlsbD0iI0ZERjVFRCIvPjx0ZXh0IHg9IjUwJSIgeT0iNTAlIiBmb250LWZhbWlseT0ic2VyaWYiIGZvbnQtc2l6ZT0iMjAiIGZpbGw9IiNEOEE1NzQiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGR5PSIuM2VtIj7op4Lpm4zplos8L3RleHQ+PC9zdmc+'
 
 // ========== 运费计算 ==========
-const freightFreeThreshold = 299
-const freightFee = 15
+// 运费规则从系统配置表读取（后台「系统设置」可改），读取失败时回退到默认值
+const freightFreeThreshold = ref(299)
+const freightFee = ref(15)
+
+async function fetchConfig() {
+  try {
+    const res = await configApi.get()
+    const d = res?.data
+    if (d) {
+      if (d.freightFreeThreshold !== undefined && d.freightFreeThreshold !== null) {
+        freightFreeThreshold.value = Number(d.freightFreeThreshold)
+      }
+      if (d.freightFee !== undefined && d.freightFee !== null) {
+        freightFee.value = Number(d.freightFee)
+      }
+    }
+  } catch {
+    // 失败时保留默认值
+  }
+}
 
 // ========== 结算弹窗状态 ==========
 const showCheckoutDialog = ref(false)
@@ -391,7 +409,7 @@ const orderRemark = ref('')
 // 计算应付总额
 const checkoutTotal = computed(() => {
   const subtotal = cartStore.selectedTotalPrice
-  const freight = subtotal >= freightFreeThreshold ? 0 : freightFee
+  const freight = subtotal >= freightFreeThreshold.value ? 0 : freightFee.value
   return subtotal + freight
 })
 
@@ -686,6 +704,7 @@ async function handleSubmitOrder() {
 
 // 页面加载时获取数据
 onMounted(() => {
+  fetchConfig()
   cartStore.fetchCart()
   if (userStore.isLoggedIn) {
     fetchAddressList()

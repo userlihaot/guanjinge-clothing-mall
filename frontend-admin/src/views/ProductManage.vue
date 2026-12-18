@@ -20,9 +20,22 @@
             :value="String(c.id)"
           />
         </el-select>
+        <el-select v-model="searchStatus" placeholder="上架状态" clearable style="width: 130px">
+          <el-option label="全部" value="" />
+          <el-option label="上架" :value="1" />
+          <el-option label="下架" :value="0" />
+        </el-select>
+        <el-input-number v-model="searchMinPrice" :min="0" :controls="false" placeholder="最低价" style="width: 110px" />
+        <el-input-number v-model="searchMaxPrice" :min="0" :controls="false" placeholder="最高价" style="width: 110px" />
         <el-button type="primary" :icon="Search" @click="handleSearch">搜索</el-button>
         <el-button :icon="Refresh" @click="handleReset">重置</el-button>
         <el-button type="success" :icon="Plus" @click="handleEdit(null)">新增商品</el-button>
+        <el-button
+          type="danger"
+          :icon="Delete"
+          :disabled="!selectedRows.length"
+          @click="handleBatchDelete"
+        >批量删除</el-button>
       </div>
     </div>
 
@@ -35,7 +48,11 @@
         border
         style="width: 100%"
         empty-text="暂无商品数据"
+        @selection-change="handleSelectionChange"
       >
+        <!-- 多选（用于批量删除） -->
+        <el-table-column type="selection" width="48" align="center" />
+
         <!-- ID -->
         <el-table-column prop="id" label="ID" width="60" align="center" />
 
@@ -44,7 +61,7 @@
           <template #default="{ row }">
             <el-image
               v-if="row.cover_image"
-              :src="row.cover_image"
+              :src="normalizeImageUrl(row.cover_image)"
               style="width: 50px; height: 50px; border-radius: 4px"
               fit="cover"
               :preview-src-list="[row.cover_image]"
@@ -124,11 +141,11 @@
       </div>
     </div>
 
-    <!-- ========== 编辑商品 Dialog ========== -->
-    <el-dialog
+    <!-- ========== 新增/编辑商品 抽屉 ========== -->
+    <el-drawer
       v-model="dialogVisible"
       :title="editingProduct.id ? '编辑商品' : '新增商品'"
-      width="500px"
+      size="600px"
       :close-on-click-modal="false"
       destroy-on-close
     >
@@ -136,7 +153,7 @@
         ref="formRef"
         :model="editingProduct"
         :rules="formRules"
-        label-width="80px"
+        label-width="90px"
       >
         <el-form-item label="商品名称" prop="name">
           <el-input v-model="editingProduct.name" placeholder="请输入商品名称" />
@@ -151,6 +168,9 @@
             style="width: 100%"
           />
         </el-form-item>
+        <el-form-item label="促销价格">
+          <el-input-number v-model="editingProduct.promotionPrice" :min="0" :precision="2" placeholder="选填" style="width:100%" />
+        </el-form-item>
         <el-form-item label="商品库存" prop="stock">
           <el-input-number
             v-model="editingProduct.stock"
@@ -159,9 +179,6 @@
             placeholder="请输入库存"
             style="width: 100%"
           />
-        </el-form-item>
-        <el-form-item label="封面图URL" prop="coverImage">
-          <el-input v-model="editingProduct.coverImage" placeholder="请输入封面图URL地址" />
         </el-form-item>
         <el-form-item label="商品分类" prop="categoryId">
           <el-select v-model="editingProduct.categoryId" placeholder="请选择分类" style="width: 100%">
@@ -174,21 +191,90 @@
             />
           </el-select>
         </el-form-item>
-        <el-form-item label="促销价格">
-          <el-input-number v-model="editingProduct.promotionPrice" :min="0" :precision="2" placeholder="选填" style="width:100%" />
-        </el-form-item>
         <el-form-item label="朝代风格">
           <el-input v-model="editingProduct.dynasty" placeholder="如：唐、宋、明" />
         </el-form-item>
         <el-form-item label="面料材质">
           <el-input v-model="editingProduct.fabric" placeholder="如：真丝、棉麻、雪纺" />
         </el-form-item>
+
+        <!-- 封面图 -->
+        <el-form-item label="封面图" prop="coverImage">
+          <div class="upload-row">
+            <el-input v-model="editingProduct.coverImage" placeholder="封面图URL，或点击右侧上传" />
+            <el-upload :show-file-list="false" accept=".jpg,.jpeg,.png,.gif,.webp" :http-request="handleCoverUpload">
+              <el-button :loading="uploading" plain>上传</el-button>
+            </el-upload>
+          </div>
+          <el-image v-if="editingProduct.coverImage" :src="normalizeImageUrl(editingProduct.coverImage)" fit="cover" class="cover-preview">
+            <template #error><div class="img-fallback">图片加载失败</div></template>
+          </el-image>
+        </el-form-item>
+
+        <!-- 详情描述 -->
+        <el-form-item label="商品详情">
+          <el-input v-model="editingProduct.description" type="textarea" :rows="4" placeholder="支持 HTML 的详情描述" />
+        </el-form-item>
+
+        <!-- 主图列表 -->
+        <el-form-item label="轮播主图">
+          <div class="image-list-editor">
+            <div v-for="(img, i) in editingProduct.mainImages" :key="'m' + i" class="image-row">
+              <el-input v-model="editingProduct.mainImages[i]" placeholder="主图URL" />
+              <el-button type="danger" link @click="editingProduct.mainImages.splice(i, 1)">移除</el-button>
+            </div>
+            <div class="upload-row">
+              <el-button plain :icon="Plus" @click="editingProduct.mainImages.push('')">添加主图</el-button>
+              <el-upload :show-file-list="false" accept=".jpg,.jpeg,.png,.gif,.webp" :http-request="handleMainUpload">
+                <el-button :loading="uploading" plain>上传主图</el-button>
+              </el-upload>
+            </div>
+          </div>
+        </el-form-item>
+
+        <!-- 详情图列表 -->
+        <el-form-item label="详情图">
+          <div class="image-list-editor">
+            <div v-for="(img, i) in editingProduct.detailImages" :key="'d' + i" class="image-row">
+              <el-input v-model="editingProduct.detailImages[i]" placeholder="详情图URL" />
+              <el-button type="danger" link @click="editingProduct.detailImages.splice(i, 1)">移除</el-button>
+            </div>
+            <div class="upload-row">
+              <el-button plain :icon="Plus" @click="editingProduct.detailImages.push('')">添加详情图</el-button>
+              <el-upload :show-file-list="false" accept=".jpg,.jpeg,.png,.gif,.webp" :http-request="handleDetailUpload">
+                <el-button :loading="uploading" plain>上传详情图</el-button>
+              </el-upload>
+            </div>
+          </div>
+        </el-form-item>
+
+        <!-- 规格（尺码-颜色） -->
+        <el-form-item label="商品规格">
+          <div class="sku-editor">
+            <div v-for="(sku, i) in editingProduct.skuList" :key="'s' + i" class="sku-row">
+              <el-input v-model="sku.skuName" placeholder="规格名，如 S-红色" style="flex: 2" />
+              <el-input-number v-model="sku.price" :min="0" :precision="2" :controls="false" placeholder="价格" style="width: 90px" />
+              <el-input-number v-model="sku.stock" :min="0" :controls="false" placeholder="库存" style="width: 80px" />
+              <el-button type="danger" link @click="editingProduct.skuList.splice(i, 1)">移除</el-button>
+            </div>
+            <el-button plain :icon="Plus" @click="editingProduct.skuList.push({ skuName: '', price: 0, stock: 0, image: '' })">添加规格</el-button>
+          </div>
+        </el-form-item>
+
+        <el-form-item label="上架状态">
+          <el-switch v-model="editingProduct.status" :active-value="1" :inactive-value="0" active-text="上架" inactive-text="下架" inline-prompt />
+        </el-form-item>
+        <el-form-item label="推荐位">
+          <el-checkbox v-model="editingProduct.isHot" :true-value="1" :false-value="0">热销</el-checkbox>
+          <el-checkbox v-model="editingProduct.isNew" :true-value="1" :false-value="0">新品</el-checkbox>
+          <el-checkbox v-model="editingProduct.isRecommend" :true-value="1" :false-value="0">推荐</el-checkbox>
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
         <el-button type="primary" :loading="submitLoading" @click="handleSubmit">确定</el-button>
       </template>
-    </el-dialog>
+    </el-drawer>
   </div>
 </template>
 
@@ -197,10 +283,18 @@ import { ref, reactive, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search, Refresh, Edit, Delete, Plus } from '@element-plus/icons-vue'
 import { adminApi } from '@/api'
+import { normalizeImageUrl } from '@/utils/image'
 
 // ============ 搜索条件 ============
 const searchKeyword = ref('')
 const searchCategory = ref('')
+const searchStatus = ref('')
+const searchMinPrice = ref(null)
+const searchMaxPrice = ref(null)
+
+// 表格勾选的行（用于批量删除）
+const selectedRows = ref([])
+function handleSelectionChange(rows) { selectedRows.value = rows || [] }
 
 // ============ 商品列表 ============
 const productList = ref([])
@@ -229,9 +323,10 @@ const pagination = reactive({
   total: 0
 })
 
-// ============ 编辑 Dialog ============
+// ============ 编辑抽屉 ============
 const dialogVisible = ref(false)
 const submitLoading = ref(false)
+const uploading = ref(false)
 const formRef = ref(null)
 const editingProduct = reactive({
   id: null,
@@ -243,14 +338,15 @@ const editingProduct = reactive({
   promotionPrice: 0,
   dynasty: '',
   fabric: '',
-  // 以下字段本弹窗不提供编辑，但后端 PUT /admin/products/:id 是 13 列全量 UPDATE，
-  // 不原样带回就会被写成 NULL：status 变 NULL 后商品会从商城（按 status=1 过滤）消失，
-  // description 被清空，三个推荐位标志被清零。
   description: '',
   status: 1,
   isHot: 0,
   isNew: 0,
-  isRecommend: 0
+  isRecommend: 0,
+  // 主图 / 详情图 / 规格（尺码-颜色）
+  mainImages: [],
+  detailImages: [],
+  skuList: []
 })
 
 // 编辑表单验证规则
@@ -270,12 +366,16 @@ const formRules = {
 async function fetchProducts() {
   loading.value = true
   try {
-    const res = await adminApi.getProducts({
+    const params = {
       page: pagination.page,
       size: pagination.pageSize,
       keyword: searchKeyword.value,
       categoryId: searchCategory.value
-    })
+    }
+    if (searchStatus.value !== '' && searchStatus.value !== undefined) params.status = searchStatus.value
+    if (searchMinPrice.value !== null && searchMinPrice.value !== undefined && searchMinPrice.value !== '') params.minPrice = searchMinPrice.value
+    if (searchMaxPrice.value !== null && searchMaxPrice.value !== undefined && searchMaxPrice.value !== '') params.maxPrice = searchMaxPrice.value
+    const res = await adminApi.getProducts(params)
     if (res.code === 200) {
       productList.value = res.data.records || []
       pagination.total = res.data.total || 0
@@ -301,6 +401,9 @@ function handleSearch() {
 function handleReset() {
   searchKeyword.value = ''
   searchCategory.value = ''
+  searchStatus.value = ''
+  searchMinPrice.value = null
+  searchMaxPrice.value = null
   pagination.page = 1
   fetchProducts()
 }
@@ -347,14 +450,14 @@ async function handleToggleStatus(row) {
 /**
  * 打开编辑 Dialog（新增或编辑）
  */
-function handleEdit(row) {
+async function handleEdit(row) {
   if (row) {
     Object.assign(editingProduct, {
       id: row.id,
       name: row.name || '',
       price: Number(row.price) || 0,
       stock: row.stock || 0,
-      coverImage: row.cover_image || '',
+      coverImage: row.cover_image ? normalizeImageUrl(row.cover_image) : '',
       categoryId: row.category_id || null,
       promotionPrice: Number(row.promotion_price) || 0,
       dynasty: row.dynasty || '',
@@ -364,9 +467,33 @@ function handleEdit(row) {
       status: row.status === 0 ? 0 : 1,
       isHot: row.is_hot ? 1 : 0,
       isNew: row.is_new ? 1 : 0,
-      isRecommend: row.is_recommend ? 1 : 0
+      isRecommend: row.is_recommend ? 1 : 0,
+      mainImages: [],
+      detailImages: [],
+      skuList: []
     })
+    dialogVisible.value = true
+    // 列表接口不含图片与规格，编辑时再去详情接口取
+    try {
+      const res = await adminApi.getProductById(row.id)
+      if (res && res.code === 200 && res.data) {
+        const d = res.data
+        editingProduct.description = d.description || ''
+        const imgs = Array.isArray(d.imageList) ? d.imageList : []
+        editingProduct.mainImages = imgs.filter((x) => Number(x.type) !== 2).map((x) => normalizeImageUrl(x.image_url))
+        editingProduct.detailImages = imgs.filter((x) => Number(x.type) === 2).map((x) => normalizeImageUrl(x.image_url))
+        editingProduct.skuList = (d.skuList || []).map((s) => ({
+          skuName: s.sku_name || '',
+          price: Number(s.price) || 0,
+          stock: Number(s.stock) || 0,
+          image: s.image || ''
+        }))
+      }
+    } catch {
+      // 错误由拦截器处理
+    }
   } else {
+    dialogVisible.value = true
     editingProduct.id = null
     editingProduct.name = ''
     editingProduct.price = 0
@@ -381,8 +508,44 @@ function handleEdit(row) {
     editingProduct.isHot = 0
     editingProduct.isNew = 0
     editingProduct.isRecommend = 0
+    editingProduct.mainImages = []
+    editingProduct.detailImages = []
+    editingProduct.skuList = []
   }
-  dialogVisible.value = true
+}
+
+// ============ 图片上传 ============
+async function handleCoverUpload(options) {
+  uploading.value = true
+  try {
+    const res = await adminApi.uploadFile(options.file)
+    if (res && res.code === 200 && res.data && res.data.url) {
+      editingProduct.coverImage = res.data.url
+      ElMessage.success('封面上传成功')
+    }
+  } catch {} finally { uploading.value = false }
+}
+
+async function handleMainUpload(options) {
+  uploading.value = true
+  try {
+    const res = await adminApi.uploadFile(options.file)
+    if (res && res.code === 200 && res.data && res.data.url) {
+      editingProduct.mainImages.push(res.data.url)
+      ElMessage.success('主图上传成功')
+    }
+  } catch {} finally { uploading.value = false }
+}
+
+async function handleDetailUpload(options) {
+  uploading.value = true
+  try {
+    const res = await adminApi.uploadFile(options.file)
+    if (res && res.code === 200 && res.data && res.data.url) {
+      editingProduct.detailImages.push(res.data.url)
+      ElMessage.success('详情图上传成功')
+    }
+  } catch {} finally { uploading.value = false }
 }
 
 /**
@@ -399,7 +562,7 @@ async function handleSubmit() {
       name: editingProduct.name,
       price: editingProduct.price,
       stock: editingProduct.stock,
-      coverImage: editingProduct.coverImage,
+      coverImage: normalizeImageUrl(editingProduct.coverImage),
       categoryId: editingProduct.categoryId,
       promotionPrice: editingProduct.promotionPrice,
       dynasty: editingProduct.dynasty,
@@ -409,7 +572,18 @@ async function handleSubmit() {
       status: editingProduct.status,
       isHot: editingProduct.isHot,
       isNew: editingProduct.isNew,
-      isRecommend: editingProduct.isRecommend
+      isRecommend: editingProduct.isRecommend,
+      // 规格与图片：过滤掉空白项
+      mainImages: editingProduct.mainImages.map((s) => normalizeImageUrl(String(s || '').trim())).filter(Boolean),
+      detailImages: editingProduct.detailImages.map((s) => normalizeImageUrl(String(s || '').trim())).filter(Boolean),
+      skuList: editingProduct.skuList
+        .filter((s) => String(s.skuName || '').trim())
+        .map((s) => ({
+          skuName: String(s.skuName).trim(),
+          price: Number(s.price) || 0,
+          stock: Number(s.stock) || 0,
+          image: s.image || ''
+        }))
     }
 
     let res
@@ -460,6 +634,30 @@ function handleDelete(row) {
   })
 }
 
+/**
+ * 批量删除商品（软删除，勾选多行后使用）
+ */
+function handleBatchDelete() {
+  if (!selectedRows.value.length) return
+  ElMessageBox.confirm(
+    `确定要删除选中的 ${selectedRows.value.length} 件商品吗？此操作不可恢复。`,
+    '批量删除确认',
+    { confirmButtonText: '确定删除', cancelButtonText: '取消', type: 'warning' }
+  ).then(async () => {
+    try {
+      const ids = selectedRows.value.map((r) => r.id)
+      const res = await adminApi.batchDeleteProducts(ids)
+      if (res && res.code === 200) {
+        ElMessage.success('删除成功')
+        selectedRows.value = []
+        fetchProducts()
+      }
+    } catch {
+      // 异常已由拦截器处理
+    }
+  }).catch(() => {})
+}
+
 // ============ 页面加载 ============
 onMounted(() => {
   fetchProducts()
@@ -499,5 +697,59 @@ onMounted(() => {
   font-size: 12px;
   color: var(--color-text-secondary);
   text-decoration: line-through;
+}
+
+/* 抽屉里的上传、图片列表、规格编辑 */
+.upload-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  width: 100%;
+}
+
+.upload-row .el-input {
+  flex: 1;
+}
+
+.cover-preview {
+  width: 100%;
+  height: 130px;
+  margin-top: 8px;
+  border-radius: var(--radius-base);
+}
+
+.img-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-bg-card);
+  color: var(--color-text-placeholder);
+  font-size: 12px;
+}
+
+.image-list-editor,
+.sku-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.image-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.image-row .el-input {
+  flex: 1;
+}
+
+.sku-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
 }
 </style>

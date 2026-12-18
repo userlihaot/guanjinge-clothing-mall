@@ -226,6 +226,25 @@ export const favoriteApi = {
   },
 }
 
+// ========== 文件上传模块 ==========
+export const fileApi = {
+  /** 上传图片（jpg/png/gif/webp，≤10MB），返回 { url } */
+  upload(file) {
+    const fd = new FormData()
+    fd.append('file', file)
+    // 不手动设置 Content-Type，交给浏览器自动带上 multipart boundary
+    return request.post('/file/upload', fd)
+  },
+}
+
+// ========== 浏览足迹模块 ==========
+export const footprintApi = {
+  /** 获取浏览足迹列表 */
+  getList(params) {
+    return request.get('/footprint/list', { params })
+  },
+}
+
 // ========== 优惠券模块 ==========
 export const couponApi = {
   /** 获取可用优惠券列表 */
@@ -248,9 +267,17 @@ export const couponApi = {
 
 // ========== Banner 模块 ==========
 export const bannerApi = {
-  /** 获取所有 Banner */
+  /** 获取启用的轮播图（按排序值升序） */
   getList() {
-    return request.get('/banner/list')
+    return request.get('/banner/active')
+  },
+}
+
+// ========== 系统配置（公开） ==========
+export const configApi = {
+  /** 读取站点名称、免运费门槛、基础运费、支付超时 */
+  get() {
+    return request.get('/config')
   },
 }
 
@@ -292,7 +319,10 @@ export default {
   payApi,
   reviewApi,
   favoriteApi,
+  footprintApi,
+  fileApi,
   couponApi,
   bannerApi,
+  configApi,
   refundApi,
 }

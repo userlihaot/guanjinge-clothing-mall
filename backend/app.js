@@ -22,9 +22,11 @@ const refundRoutes = require('./routes/refund');
 const footprintRoutes = require('./routes/footprint');
 const adminRoutes = require('./routes/admin');
 const fileRoutes = require('./routes/file');
+const configRoutes = require('./routes/config');
 
 const app = express();
-const PORT = 8090;
+// 默认 8090；可用环境变量 PORT 覆盖（方便另起一个测试实例）
+const PORT = process.env.PORT || 8090;
 
 // ============ 中间件配置 ============
 app.use(cors({
@@ -55,6 +57,7 @@ app.use('/api/refund', refundRoutes);       // 退款模块
 app.use('/api/footprint', footprintRoutes); // 浏览足迹模块
 app.use('/api/admin', adminRoutes);         // 管理后台模块
 app.use('/api/file', fileRoutes);           // 文件上传模块
+app.use('/api/config', configRoutes);       // 系统配置（公开读取）
 
 // ============ 全局错误处理 ============
 app.use((err, req, res, next) => {

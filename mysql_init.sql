@@ -62,7 +62,7 @@ DROP TABLE IF EXISTS `category`;
 CREATE TABLE `category` (
     `id` BIGINT NOT NULL AUTO_INCREMENT COMMENT '分类ID',
     `name` VARCHAR(50) NOT NULL COMMENT '分类名称',
-    `parent_id` BIGINT DEFAULT 0 COMMENT '父分类ID 0为顶级',
+    `parent_id` BIGINT DEFAULT NULL COMMENT '父分类ID NULL为顶级',
     `level` INT DEFAULT 1 COMMENT '分类层级 1/2/3',
     `icon` VARCHAR(255) DEFAULT NULL COMMENT '分类图标',
     `banner_url` VARCHAR(255) DEFAULT NULL COMMENT '分类横幅图',
@@ -71,7 +71,8 @@ CREATE TABLE `category` (
     `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     `deleted` TINYINT DEFAULT 0 COMMENT '软删除',
-    PRIMARY KEY (`id`)
+    PRIMARY KEY (`id`),
+    CONSTRAINT `fk_category_parent` FOREIGN KEY (`parent_id`) REFERENCES `category` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='商品分类表';
 
 -- ============================================================
@@ -108,7 +109,8 @@ CREATE TABLE `product` (
     KEY `idx_dynasty` (`dynasty`),
     KEY `idx_price` (`price`),
     KEY `idx_status` (`status`),
-    FULLTEXT KEY `ft_keyword` (`keyword`,`name`)
+    FULLTEXT KEY `ft_keyword` (`keyword`,`name`),
+    CONSTRAINT `fk_product_category` FOREIGN KEY (`category_id`) REFERENCES `category` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='商品表';
 
 -- ============================================================
@@ -128,7 +130,8 @@ CREATE TABLE `product_sku` (
     `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     `deleted` TINYINT DEFAULT 0 COMMENT '软删除',
     PRIMARY KEY (`id`),
-    KEY `idx_product_id` (`product_id`)
+    KEY `idx_product_id` (`product_id`),
+    CONSTRAINT `fk_sku_product` FOREIGN KEY (`product_id`) REFERENCES `product` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='商品规格表';
 
 -- ============================================================
@@ -145,7 +148,8 @@ CREATE TABLE `product_image` (
     `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     `deleted` TINYINT DEFAULT 0 COMMENT '软删除',
     PRIMARY KEY (`id`),
-    KEY `idx_product_id` (`product_id`)
+    KEY `idx_product_id` (`product_id`),
+    CONSTRAINT `fk_image_product` FOREIGN KEY (`product_id`) REFERENCES `product` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='商品图片表';
 
 -- ============================================================
@@ -162,7 +166,10 @@ CREATE TABLE `cart` (
     `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
     `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_user_product_sku` (`user_id`,`product_id`,`sku_id`)
+    UNIQUE KEY `uk_user_product_sku` (`user_id`,`product_id`,`sku_id`),
+    CONSTRAINT `fk_cart_product` FOREIGN KEY (`product_id`) REFERENCES `product` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT `fk_cart_sku` FOREIGN KEY (`sku_id`) REFERENCES `product_sku` (`id`) ON DELETE SET NULL ON UPDATE CASCADE,
+    CONSTRAINT `fk_cart_user` FOREIGN KEY (`user_id`) REFERENCES `user` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='购物车表';
 
 -- ============================================================
@@ -184,7 +191,8 @@ CREATE TABLE `address` (
     `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     `deleted` TINYINT DEFAULT 0 COMMENT '软删除',
     PRIMARY KEY (`id`),
-    KEY `idx_user_id` (`user_id`)
+    KEY `idx_user_id` (`user_id`),
+    CONSTRAINT `fk_address_user` FOREIGN KEY (`user_id`) REFERENCES `user` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='收货地址表';
 
 -- ============================================================
@@ -224,7 +232,8 @@ CREATE TABLE `order_master` (
     UNIQUE KEY `uk_order_no` (`order_no`),
     KEY `idx_user_id` (`user_id`),
     KEY `idx_status` (`status`),
-    KEY `idx_pay_deadline` (`pay_deadline`)
+    KEY `idx_pay_deadline` (`pay_deadline`),
+    CONSTRAINT `fk_order_user` FOREIGN KEY (`user_id`) REFERENCES `user` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='订单主表';
 
 -- ============================================================
@@ -247,7 +256,10 @@ CREATE TABLE `order_item` (
     `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     PRIMARY KEY (`id`),
     KEY `idx_order_id` (`order_id`),
-    KEY `idx_order_no` (`order_no`)
+    KEY `idx_order_no` (`order_no`),
+    CONSTRAINT `fk_item_order` FOREIGN KEY (`order_id`) REFERENCES `order_master` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT `fk_item_product` FOREIGN KEY (`product_id`) REFERENCES `product` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT `fk_item_sku` FOREIGN KEY (`sku_id`) REFERENCES `product_sku` (`id`) ON DELETE SET NULL ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='订单明细表';
 
 -- ============================================================
@@ -289,7 +301,9 @@ CREATE TABLE `user_coupon` (
     `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     PRIMARY KEY (`id`),
     KEY `idx_user_id` (`user_id`),
-    KEY `idx_coupon_id` (`coupon_id`)
+    KEY `idx_coupon_id` (`coupon_id`),
+    CONSTRAINT `fk_user_coupon_coupon` FOREIGN KEY (`coupon_id`) REFERENCES `coupon` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT `fk_user_coupon_user` FOREIGN KEY (`user_id`) REFERENCES `user` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用户优惠券表';
 
 -- ============================================================
@@ -307,6 +321,7 @@ CREATE TABLE `review` (
     `images` VARCHAR(1000) DEFAULT NULL COMMENT '评价图片(逗号分隔)',
     `is_anonymous` TINYINT DEFAULT 0 COMMENT '是否匿名 0-否 1-是',
     `is_audited` TINYINT DEFAULT 0 COMMENT '是否审核 0-待审核 1-通过 2-驳回',
+    `reject_reason` VARCHAR(500) DEFAULT NULL COMMENT '驳回原因',
     `seller_reply` TEXT COMMENT '商家回复',
     `reply_time` DATETIME DEFAULT NULL COMMENT '回复时间',
     `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '评价时间',
@@ -314,7 +329,10 @@ CREATE TABLE `review` (
     `deleted` TINYINT DEFAULT 0 COMMENT '软删除',
     PRIMARY KEY (`id`),
     KEY `idx_product_id` (`product_id`),
-    KEY `idx_user_id` (`user_id`)
+    KEY `idx_user_id` (`user_id`),
+    CONSTRAINT `fk_review_order` FOREIGN KEY (`order_id`) REFERENCES `order_master` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT `fk_review_product` FOREIGN KEY (`product_id`) REFERENCES `product` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT `fk_review_user` FOREIGN KEY (`user_id`) REFERENCES `user` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='商品评价表';
 
 -- ============================================================
@@ -333,7 +351,8 @@ CREATE TABLE `review_append` (
     `update_time` DATETIME DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
     `deleted` TINYINT DEFAULT 0 COMMENT '软删除',
     PRIMARY KEY (`id`),
-    KEY `idx_review_id` (`review_id`)
+    KEY `idx_review_id` (`review_id`),
+    CONSTRAINT `fk_append_review` FOREIGN KEY (`review_id`) REFERENCES `review` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='评价追评表';
 
 -- ============================================================
@@ -379,7 +398,9 @@ CREATE TABLE `refund` (
     PRIMARY KEY (`id`),
     UNIQUE KEY `uk_refund_no` (`refund_no`),
     KEY `idx_order_no` (`order_no`),
-    KEY `idx_user_id` (`user_id`)
+    KEY `idx_user_id` (`user_id`),
+    CONSTRAINT `fk_refund_order` FOREIGN KEY (`order_id`) REFERENCES `order_master` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT `fk_refund_user` FOREIGN KEY (`user_id`) REFERENCES `user` (`id`) ON DELETE RESTRICT ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='退款申请表';
 
 -- ============================================================
@@ -392,7 +413,9 @@ CREATE TABLE `favorite` (
     `product_id` BIGINT NOT NULL COMMENT '商品ID',
     `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '收藏时间',
     PRIMARY KEY (`id`),
-    UNIQUE KEY `uk_user_product` (`user_id`,`product_id`)
+    UNIQUE KEY `uk_user_product` (`user_id`,`product_id`),
+    CONSTRAINT `fk_favorite_product` FOREIGN KEY (`product_id`) REFERENCES `product` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT `fk_favorite_user` FOREIGN KEY (`user_id`) REFERENCES `user` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用户收藏表';
 
 -- ============================================================
@@ -405,8 +428,11 @@ CREATE TABLE `footprint` (
     `product_id` BIGINT NOT NULL COMMENT '商品ID',
     `create_time` DATETIME DEFAULT CURRENT_TIMESTAMP COMMENT '浏览时间',
     PRIMARY KEY (`id`),
+    UNIQUE KEY `uk_user_product` (`user_id`,`product_id`),
     KEY `idx_user_id` (`user_id`),
-    KEY `idx_create_time` (`create_time`)
+    KEY `idx_create_time` (`create_time`),
+    CONSTRAINT `fk_footprint_product` FOREIGN KEY (`product_id`) REFERENCES `product` (`id`) ON DELETE CASCADE ON UPDATE CASCADE,
+    CONSTRAINT `fk_footprint_user` FOREIGN KEY (`user_id`) REFERENCES `user` (`id`) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='用户足迹表';
 
 -- ============================================================
@@ -455,13 +481,13 @@ INSERT INTO `user` (`username`, `password`, `phone`, `nickname`, `gender`) VALUE
 
 -- 商品分类数据
 INSERT INTO `category` (`id`, `name`, `parent_id`, `level`, `icon`, `sort_order`) VALUES
-(1, '唐制汉服', 0, 1, '👘', 1),
-(2, '宋制汉服', 0, 1, '🎋', 2),
-(3, '明制汉服', 0, 1, '🏮', 3),
-(4, '古风婚服', 0, 1, '💒', 4),
-(5, '古风配饰', 0, 1, '💎', 5),
-(6, '改良古装', 0, 1, '✨', 6),
-(7, '古风演出服', 0, 1, '🎭', 7);
+(1, '唐制汉服', NULL, 1, '👘', 1),
+(2, '宋制汉服', NULL, 1, '🎋', 2),
+(3, '明制汉服', NULL, 1, '🏮', 3),
+(4, '古风婚服', NULL, 1, '💒', 4),
+(5, '古风配饰', NULL, 1, '💎', 5),
+(6, '改良古装', NULL, 1, '✨', 6),
+(7, '古风演出服', NULL, 1, '🎭', 7);
 
 -- 商品测试数据 (观锦阁古装样品)
 INSERT INTO `product` (`name`, `subtitle`, `category_id`, `brand`, `description`, `price`, `promotion_price`, `stock`, `sales_count`, `cover_image`, `dynasty`, `fabric`, `color`, `is_hot`, `is_new`, `is_recommend`, `keyword`) VALUES
@@ -514,19 +540,19 @@ INSERT INTO `product_sku` (`product_id`, `sku_name`, `spec_json`, `price`, `stoc
 
 -- 商品图片数据
 INSERT INTO `product_image` (`product_id`, `image_url`, `type`, `sort_order`) VALUES
-(1, 'https://picsum.photos/seed/hanfu-tang-a/400/500', 1, 1),
-(1, 'https://picsum.photos/seed/hanfu-tang-b/400/500', 1, 2),
-(1, 'https://picsum.photos/seed/hanfu-tang-c/400/500', 1, 3),
-(1, 'https://picsum.photos/seed/hanfu-tang-d/800/1000', 2, 1),
-(2, 'https://picsum.photos/seed/hanfu-song-a/400/500', 1, 1),
-(2, 'https://picsum.photos/seed/hanfu-song-b/400/500', 1, 2),
-(2, 'https://picsum.photos/seed/hanfu-song-d/800/1000', 2, 1);
+(1, '/image/云裳霓裳齐胸襦裙.jpg', 1, 1),
+(1, '/image/云裳霓裳齐胸襦裙.jpg', 1, 2),
+(1, '/image/云裳霓裳齐胸襦裙.jpg', 1, 3),
+(1, '/image/云裳霓裳齐胸襦裙.jpg', 2, 1),
+(2, '/image/清平调宋制长褙子.png', 1, 1),
+(2, '/image/清平调宋制长褙子.png', 1, 2),
+(2, '/image/清平调宋制长褙子.png', 2, 1);
 
 -- 轮播图数据
 INSERT INTO `banner` (`title`, `image_url`, `link_url`, `sort_order`) VALUES
-('新品上市 唐风齐胸襦裙', 'https://picsum.photos/seed/banner-tang/1200/400', '/product/1', 1),
-('宋制汉服 清雅上新', 'https://picsum.photos/seed/banner-song/1200/400', '/category/2', 2),
-('明制婚服 凤冠霞帔', 'https://picsum.photos/seed/banner-ming/1200/400', '/product/3', 3);
+('新品上市 唐风齐胸襦裙', '/image/碧落星辰唐制大袖衫.webp', '/product/1', 1),
+('宋制汉服 清雅上新', '/image/清平调宋制长褙子.png', '/products?categoryId=2', 2),
+('明制婚服 凤冠霞帔', '/image/凤冠霞帔明制婚服.png', '/product/3', 3);
 
 -- 优惠券数据
 INSERT INTO `coupon` (`name`, `type`, `full_amount`, `reduce_amount`, `total_count`, `start_time`, `end_time`, `description`) VALUES

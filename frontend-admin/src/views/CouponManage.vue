@@ -2,7 +2,16 @@
 <template>
   <div class="coupon-manage">
     <div class="card-container">
-      <el-button type="primary" :icon="Plus" @click="handleAdd">新增优惠券</el-button>
+      <div class="search-bar">
+        <el-select v-model="filterStatus" placeholder="状态" clearable style="width: 140px">
+          <el-option label="全部" value="" />
+          <el-option label="启用" :value="1" />
+          <el-option label="停用" :value="0" />
+        </el-select>
+        <el-button type="primary" :icon="Search" @click="handleSearch">筛选</el-button>
+        <el-button :icon="Refresh" @click="handleReset">重置</el-button>
+        <el-button type="primary" :icon="Plus" @click="handleAdd" style="margin-left:auto">新增优惠券</el-button>
+      </div>
     </div>
 
     <div class="card-container">
@@ -30,13 +39,35 @@
             <span class="date-text">{{ row.start_time?.slice(0,10) }} ~ {{ row.end_time?.slice(0,10) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="领取/总量" width="100" align="center">
+        <el-table-column label="已领取/总量" width="110" align="center">
           <template #default="{ row }">
             {{ row.received_count || 0 }}/{{ row.total_count }}
           </template>
         </el-table-column>
-        <el-table-column label="操作" width="80" align="center" fixed="right">
+        <el-table-column label="已使用" width="90" align="center">
+          <template #default="{ row }">{{ row.used_count || 0 }}</template>
+        </el-table-column>
+
+        <el-table-column label="状态" width="110" align="center">
           <template #default="{ row }">
+            <el-switch
+              v-model="row.status"
+              :active-value="1"
+              :inactive-value="0"
+              active-text="启用"
+              inactive-text="停用"
+              inline-prompt
+              size="small"
+              :loading="togglingIds.has(row.id)"
+              :disabled="togglingIds.has(row.id)"
+              @change="handleToggleStatus(row)"
+            />
+          </template>
+        </el-table-column>
+
+        <el-table-column label="操作" width="150" align="center" fixed="right">
+          <template #default="{ row }">
+            <el-button type="primary" size="small" :icon="Edit" link @click="handleEdit(row)">编辑</el-button>
             <el-button type="danger" size="small" :icon="Delete" link @click="handleDelete(row)">删除</el-button>
           </template>
         </el-table-column>
@@ -65,8 +96,8 @@
       </template>
     </el-dialog>
 
-    <!-- ========== 新增优惠券 Dialog ========== -->
-    <el-dialog v-model="dialogVisible" title="新增优惠券" width="500px" :close-on-click-modal="false" destroy-on-close>
+    <!-- ========== 新增/编辑优惠券 Dialog ========== -->
+    <el-dialog v-model="dialogVisible" :title="formData.id ? '编辑优惠券' : '新增优惠券'" width="520px" :close-on-click-modal="false" destroy-on-close>
       <el-form ref="formRef" :model="formData" :rules="formRules" label-width="80px">
         <el-form-item label="名称" prop="name">
           <el-input v-model="formData.name" placeholder="例如：满200减30" />
@@ -96,6 +127,15 @@
         <el-form-item label="发放量" prop="totalCount">
           <el-input-number v-model="formData.totalCount" :min="1" :step="1" placeholder="发放数量" style="width:100%" />
         </el-form-item>
+        <el-form-item label="每人限领" prop="perLimit">
+          <el-input-number v-model="formData.perLimit" :min="1" :step="1" placeholder="每人限领数量" style="width:100%" />
+        </el-form-item>
+        <el-form-item label="使用说明">
+          <el-input v-model="formData.description" type="textarea" :rows="2" placeholder="选填，例如：全场通用" />
+        </el-form-item>
+        <el-form-item label="状态">
+          <el-switch v-model="formData.status" :active-value="1" :inactive-value="0" active-text="启用" inactive-text="停用" inline-prompt />
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible=false">取消</el-button>
@@ -108,23 +148,31 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import { Plus, Delete, WarningFilled } from '@element-plus/icons-vue'
+import { Plus, Delete, WarningFilled, Edit, Search, Refresh } from '@element-plus/icons-vue'
 import { adminApi } from '@/api'
 
 const couponList = ref([])
 const loading = ref(false)
+const filterStatus = ref('')
 
 const dialogVisible = ref(false)
 const submitLoading = ref(false)
 const formRef = ref(null)
 
+// 正在切换状态的优惠券 id，防止连点
+const togglingIds = ref(new Set())
+
 const formData = reactive({
+  id: null,
   name: '',
   type: null,
   fullAmount: 0,
   reduceAmount: 0,
   discountValue: 8.5,
   totalCount: 100,
+  perLimit: 1,
+  status: 1,
+  description: '',
   startTime: '',
   endTime: ''
 })
@@ -141,44 +189,95 @@ function typeTag(t) { const m={1:'success',2:'warning',3:'info'}; return m[t]||'
 async function fetchCoupons() {
   loading.value = true
   try {
-    const res = await adminApi.getCoupons()
+    const params = {}
+    if (filterStatus.value !== '' && filterStatus.value !== undefined) params.status = filterStatus.value
+    const res = await adminApi.getCoupons(params)
     if (res.code === 200) {
       couponList.value = Array.isArray(res.data) ? res.data : (res.data.records || res.data.list || [])
     }
   } catch {} finally { loading.value = false }
 }
 
-function handleAdd() {
+function handleSearch() { fetchCoupons() }
+function handleReset() { filterStatus.value = ''; fetchCoupons() }
+
+function resetForm() {
+  formData.id = null
   formData.name = ''; formData.type = null; formData.fullAmount = 0; formData.reduceAmount = 0
-  formData.discountValue = 8.5; formData.totalCount = 100; formData.startTime = ''; formData.endTime = ''
+  formData.discountValue = 8.5; formData.totalCount = 100; formData.perLimit = 1
+  formData.status = 1; formData.description = ''; formData.startTime = ''; formData.endTime = ''
+}
+
+function handleAdd() {
+  resetForm()
+  dialogVisible.value = true
+}
+
+function handleEdit(row) {
+  resetForm()
+  formData.id = row.id
+  formData.name = row.name || ''
+  formData.type = row.type
+  formData.fullAmount = Number(row.full_amount) || 0
+  if (row.type === 2) formData.discountValue = Number(row.reduce_amount) || 8.5
+  else formData.reduceAmount = Number(row.reduce_amount) || 0
+  formData.totalCount = Number(row.total_count) || 1
+  formData.perLimit = Number(row.per_limit) || 1
+  formData.status = row.status === 0 ? 0 : 1
+  formData.description = row.description || ''
+  formData.startTime = row.start_time || ''
+  formData.endTime = row.end_time || ''
   dialogVisible.value = true
 }
 
 async function handleSubmit() {
   if (submitLoading.value) return
-  // 手动校验
   if (!formData.name) { ElMessage.warning('请输入优惠券名称'); return }
   if (!formData.type) { ElMessage.warning('请选择优惠券类型'); return }
   if (!formData.totalCount || formData.totalCount < 1) { ElMessage.warning('请输入发放量'); return }
   if (!formData.startTime || !formData.endTime) { ElMessage.warning('请选择有效期'); return }
 
+  const payload = {
+    name: formData.name,
+    type: formData.type,
+    fullAmount: formData.fullAmount,
+    reduceAmount: formData.type === 2 ? formData.discountValue : formData.reduceAmount,
+    totalCount: formData.totalCount,
+    perLimit: formData.perLimit,
+    status: formData.status,
+    description: formData.description,
+    startTime: formData.startTime,
+    endTime: formData.endTime
+  }
+
   submitLoading.value = true
   try {
-    const res = await adminApi.createCoupon({
-      name: formData.name,
-      type: formData.type,
-      fullAmount: formData.fullAmount,
-      reduceAmount: formData.type === 2 ? formData.discountValue : formData.reduceAmount,
-      totalCount: formData.totalCount,
-      startTime: formData.startTime,
-      endTime: formData.endTime
-    })
-    if (res.code === 200) { ElMessage.success('优惠券创建成功'); dialogVisible.value = false; fetchCoupons() }
-    else ElMessage.error(res.message || '创建失败')
-  } catch (err) {
-    console.error('创建优惠券失败:', err)
-    ElMessage.error('创建失败，请检查网络连接')
+    const res = formData.id
+      ? await adminApi.updateCoupon(formData.id, payload)
+      : await adminApi.createCoupon(payload)
+    if (res.code === 200) {
+      ElMessage.success(formData.id ? '优惠券已更新' : '优惠券创建成功')
+      dialogVisible.value = false
+      fetchCoupons()
+    }
+  } catch {
+    // 错误已由拦截器提示（含后端的校验信息）
   } finally { submitLoading.value = false }
+}
+
+async function handleToggleStatus(row) {
+  if (togglingIds.value.has(row.id)) return
+  togglingIds.value.add(row.id)
+  try {
+    const res = await adminApi.updateCoupon(row.id, { status: row.status })
+    if (res && res.code === 200) {
+      ElMessage.success(row.status === 1 ? '已启用' : '已停用')
+    } else {
+      row.status = row.status === 1 ? 0 : 1
+    }
+  } catch {
+    row.status = row.status === 1 ? 0 : 1
+  } finally { togglingIds.value.delete(row.id) }
 }
 
 // ============ 删除确认 ============
@@ -196,7 +295,6 @@ async function handleConfirmDelete() {
   try {
     const res = await adminApi.deleteCoupon(deleteTarget.value.id)
     if (res.code === 200) { ElMessage.success('删除成功'); deleteVisible.value = false; fetchCoupons() }
-    else ElMessage.error(res.message || '删除失败')
   } catch {} finally { deleteLoading.value = false }
 }
 

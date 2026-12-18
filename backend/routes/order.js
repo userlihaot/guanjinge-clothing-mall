@@ -5,6 +5,7 @@
 const router = require('express').Router();
 const pool = require('../config/db');
 const auth = require('../middleware/auth');
+const { cancelUnpaidOrder, cancelExpiredOrdersForUser } = require('../utils/orderCancel');
 
 router.use(auth);
 
@@ -101,7 +102,10 @@ router.post('/create', async (req, res) => {
         const orderNo = generateOrderNo();
 
         // 7. 创建订单主表
-        const payDeadline = new Date(Date.now() + 30 * 60 * 1000); // 30分钟支付超时
+        // 支付超时时长读取系统配置 order_pay_timeout（分钟），读不到时回退为 30 分钟
+        const [timeoutCfg] = await conn.query("SELECT config_value FROM sys_config WHERE config_key = 'order_pay_timeout'");
+        const timeoutMinutes = Number(timeoutCfg.length > 0 ? timeoutCfg[0].config_value : 30) || 30;
+        const payDeadline = new Date(Date.now() + timeoutMinutes * 60 * 1000);
         await conn.query(
             `INSERT INTO order_master (order_no, user_id, total_amount, freight, coupon_discount, real_amount, status,
              receiver_name, receiver_phone, receiver_address, invoice_type, invoice_title, invoice_tax_no,
@@ -148,6 +152,8 @@ router.post('/create', async (req, res) => {
 // GET /api/order/list - 订单列表（支持状态筛选）
 router.get('/list', async (req, res) => {
     try {
+        // 订单查询时判定超时：已过支付截止时间的待付款订单自动取消并回滚库存
+        try { await cancelExpiredOrdersForUser(pool, req.user.userId); } catch (e) { console.error('超时判定失败:', e.message); }
         const { status, page = 1, size = 10 } = req.query;
         let sql = 'SELECT * FROM order_master WHERE user_id = ? AND deleted = 0';
         const params = [req.user.userId];
@@ -188,6 +194,7 @@ router.get('/list', async (req, res) => {
 // GET /api/order/detail/:orderNo - 订单详情
 router.get('/detail/:orderNo', async (req, res) => {
     try {
+        try { await cancelExpiredOrdersForUser(pool, req.user.userId); } catch (e) { console.error('超时判定失败:', e.message); }
         const [orders] = await pool.query(
             'SELECT * FROM order_master WHERE order_no = ? AND user_id = ? AND deleted = 0',
             [req.params.orderNo, req.user.userId]
@@ -217,17 +224,8 @@ router.put('/cancel/:orderNo', async (req, res) => {
         if (orders.length === 0) throw new Error('订单不存在或无法取消');
         const order = orders[0];
 
-        // 恢复库存
-        const [items] = await conn.query('SELECT * FROM order_item WHERE order_no = ?', [order.order_no]);
-        for (const item of items) {
-            if (item.sku_id) {
-                await conn.query('UPDATE product_sku SET stock = stock + ? WHERE id = ?', [item.quantity, item.sku_id]);
-            } else {
-                await conn.query('UPDATE product SET stock = stock + ? WHERE id = ?', [item.quantity, item.product_id]);
-            }
-            await conn.query('UPDATE product SET sales_count = GREATEST(sales_count - ?, 0) WHERE id = ?', [item.quantity, item.product_id]);
-        }
-        await conn.query('UPDATE order_master SET status = 4, cancel_time = NOW(), cancel_reason = ? WHERE order_no = ?', ['用户取消', order.order_no]);
+        // 取消订单 + 回滚库存/销量 + 退回优惠券（与超时自动取消共用同一套逻辑）
+        await cancelUnpaidOrder(conn, order.order_no, '用户取消');
         await conn.commit();
         res.json({ code: 200, message: '订单已取消', data: null });
     } catch (err) {

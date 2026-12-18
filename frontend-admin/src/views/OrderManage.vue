@@ -26,10 +26,45 @@
       </div>
     </div>
 
+    <!-- ========== 订单概览（按状态统计订单数量与金额） ========== -->
+    <div class="card-container order-stats" v-if="orderStats">
+      <div class="os-item">
+        <div class="os-num">{{ orderStats.pending || 0 }}</div>
+        <div class="os-label">待付款</div>
+        <div class="os-amount">¥{{ formatAmount(orderStats.amounts?.pending) }}</div>
+      </div>
+      <div class="os-item">
+        <div class="os-num">{{ orderStats.shipping || 0 }}</div>
+        <div class="os-label">待发货</div>
+        <div class="os-amount">¥{{ formatAmount(orderStats.amounts?.shipping) }}</div>
+      </div>
+      <div class="os-item">
+        <div class="os-num">{{ orderStats.delivered || 0 }}</div>
+        <div class="os-label">已发货</div>
+        <div class="os-amount">¥{{ formatAmount(orderStats.amounts?.delivered) }}</div>
+      </div>
+      <div class="os-item">
+        <div class="os-num">{{ orderStats.completed || 0 }}</div>
+        <div class="os-label">已完成</div>
+        <div class="os-amount">¥{{ formatAmount(orderStats.amounts?.completed) }}</div>
+      </div>
+      <div class="os-item">
+        <div class="os-num">{{ orderStats.pendingReview || 0 }}</div>
+        <div class="os-label">待评价</div>
+        <div class="os-amount">¥{{ formatAmount(orderStats.amounts?.pendingReview) }}</div>
+      </div>
+    </div>
+
     <!-- ========== 订单表格 ========== -->
     <div class="card-container">
       <el-table v-loading="loading" :data="orderList" stripe border style="width:100%" empty-text="暂无订单数据">
         <el-table-column prop="order_no" label="订单号" min-width="180" show-overflow-tooltip />
+        <el-table-column label="下单用户" width="110" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.nickname || row.username || ('用户#' + row.user_id) }}</template>
+        </el-table-column>
+        <el-table-column label="商品件数" width="90" align="center">
+          <template #default="{ row }">{{ row.itemCount || 0 }}</template>
+        </el-table-column>
         <el-table-column label="金额 (¥)" width="120" align="center">
           <template #default="{ row }"><span class="amount-text">¥{{ formatAmount(row.real_amount) }}</span></template>
         </el-table-column>
@@ -62,9 +97,15 @@
       </div>
     </div>
 
-    <!-- ========== 订单详情 Dialog ========== -->
-    <el-dialog v-model="detailVisible" title="订单详情" width="750px" destroy-on-close>
+    <!-- ========== 订单详情 抽屉 ========== -->
+    <el-drawer v-model="detailVisible" title="订单详情" size="680px" destroy-on-close>
       <template v-if="detailOrder">
+        <!-- 退款中订单：引导去「退款处理」页面处理 -->
+        <div v-if="detailOrder.status === 5" class="refund-hint">
+          <el-icon><WarningFilled /></el-icon>
+          <span>该订单有退款申请待处理，请前往「退款处理」页面处理。</span>
+          <el-button type="primary" size="small" @click="goRefund">去退款处理</el-button>
+        </div>
         <el-descriptions :column="2" border size="small">
           <el-descriptions-item label="订单号">{{ detailOrder.order_no }}</el-descriptions-item>
           <el-descriptions-item label="状态">
@@ -78,6 +119,7 @@
           <el-descriptions-item label="优惠券抵扣" v-if="detailOrder.coupon_discount>0">-¥{{ formatAmount(detailOrder.coupon_discount) }}</el-descriptions-item>
           <el-descriptions-item label="实付金额"><b style="color:var(--color-danger)">¥{{ formatAmount(detailOrder.real_amount) }}</b></el-descriptions-item>
           <el-descriptions-item label="下单时间">{{ detailOrder.create_time }}</el-descriptions-item>
+          <el-descriptions-item label="支付方式">{{ payMethodText(detailOrder.pay_method) }}</el-descriptions-item>
           <el-descriptions-item v-if="detailOrder.pay_time" label="付款时间">{{ detailOrder.pay_time }}</el-descriptions-item>
           <el-descriptions-item v-if="detailOrder.logistics_company" label="快递公司">{{ detailOrder.logistics_company }}</el-descriptions-item>
           <el-descriptions-item v-if="detailOrder.logistics_no" label="快递单号">{{ detailOrder.logistics_no }}</el-descriptions-item>
@@ -105,8 +147,23 @@
             <template #default="{ row: item }"><span style="color:var(--color-danger);font-weight:600">¥{{ (item.price*item.quantity).toFixed(2) }}</span></template>
           </el-table-column>
         </el-table>
+
+        <!-- 管理员备注（仅后台可见） -->
+        <h4 style="margin:16px 0 8px">管理员备注</h4>
+        <el-input
+          v-model="remarkText"
+          type="textarea"
+          :rows="3"
+          maxlength="500"
+          show-word-limit
+          placeholder="仅后台可见，用于记录特殊情况处理过程"
+        />
+        <div class="remark-actions">
+          <el-button type="primary" size="small" :loading="remarkSaving" @click="handleSaveRemark">保存备注</el-button>
+          <span class="remark-tip">备注保存后仅后台可见</span>
+        </div>
       </template>
-    </el-dialog>
+    </el-drawer>
 
     <!-- ========== 删除确认 Dialog ========== -->
     <el-dialog v-model="deleteDialogVisible" width="440px" :close-on-click-modal="false" destroy-on-close>
@@ -154,8 +211,11 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
+import { useRouter } from 'vue-router'
 import { Search, Refresh, Van, View, Delete, WarningFilled } from '@element-plus/icons-vue'
 import { adminApi } from '@/api'
+
+const router = useRouter()
 
 const expressCompanies = ['顺丰速运','中通快递','圆通速递','韵达快递','申通快递','京东物流','邮政EMS']
 
@@ -164,6 +224,17 @@ const filterStatus = ref('')
 const orderList = ref([])
 const loading = ref(false)
 const pagination = reactive({ page:1, pageSize:10, total:0 })
+
+// 订单概览统计（按状态的数量与金额）
+const orderStats = ref(null)
+async function fetchOrderStats() {
+  try {
+    const res = await adminApi.getOrderStats()
+    if (res && res.code === 200) orderStats.value = res.data
+  } catch {
+    // 错误由拦截器处理
+  }
+}
 
 // 发货
 const shipDialogVisible = ref(false)
@@ -179,6 +250,13 @@ const shipFormRules = {
 // 订单详情
 const detailVisible = ref(false)
 const detailOrder = ref(null)
+const remarkText = ref('')
+const remarkSaving = ref(false)
+
+function payMethodText(m) {
+  const map = { wechat: '微信支付', alipay: '支付宝' }
+  return map[m] || m || '--'
+}
 
 function getStatusText(s) { const m={0:'待付款',1:'待发货',2:'已发货',3:'已完成',4:'已取消',5:'退款中',6:'已退款',7:'待评价'}; return m[s]||'未知' }
 function getStatusType(s) { const m={0:'warning',1:'info',2:'',3:'success',4:'danger',5:'warning',6:'info',7:'warning'}; return m[s]||'info' }
@@ -211,9 +289,36 @@ async function handleShipSubmit() {
 async function handleViewDetail(row) {
   try {
     const res = await adminApi.getOrderDetail(row.order_no)
-    if(res.code===200){ detailOrder.value = res.data; detailVisible.value = true }
+    if(res.code===200){
+      detailOrder.value = res.data
+      remarkText.value = res.data.admin_note || ''
+      detailVisible.value = true
+    }
     else ElMessage.error(res.message||'获取失败')
   } catch {}
+}
+
+// 退款中订单，跳转到退款处理页
+function goRefund() {
+  detailVisible.value = false
+  router.push('/refunds')
+}
+
+// 保存管理员备注
+async function handleSaveRemark() {
+  if (!detailOrder.value) return
+  remarkSaving.value = true
+  try {
+    const res = await adminApi.updateOrderRemark(detailOrder.value.order_no, remarkText.value)
+    if (res && res.code === 200) {
+      detailOrder.value.admin_note = remarkText.value
+      ElMessage.success('备注已保存')
+    }
+  } catch {
+    // 错误由拦截器处理
+  } finally {
+    remarkSaving.value = false
+  }
 }
 
 // ============ 删除确认弹窗 ============
@@ -240,7 +345,7 @@ async function handleConfirmDelete() {
   } catch {} finally { deleteLoading.value = false }
 }
 
-onMounted(()=>fetchOrders())
+onMounted(()=>{ fetchOrders(); fetchOrderStats() })
 </script>
 
 <style scoped>
@@ -254,4 +359,49 @@ onMounted(()=>fetchOrders())
 .doi-row { display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px dashed var(--color-border); font-size:14px; color:var(--color-text-regular) }
 .doi-row:last-child { border-bottom:none }
 .doi-mono { font-family:monospace; font-size:13px; color:var(--color-text-primary) }
+
+/* 订单概览统计 */
+.order-stats {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  gap: 12px;
+  text-align: center;
+}
+
+.os-item {
+  background: var(--color-bg-card);
+  border-radius: var(--radius-base);
+  padding: 12px 8px;
+}
+
+.os-num { font-size: 22px; font-weight: 700; color: var(--color-primary); }
+.os-label { font-size: 13px; color: var(--color-text-regular); margin-top: 2px; }
+.os-amount { font-size: 12px; color: var(--color-text-secondary); margin-top: 2px; }
+
+/* 管理员备注 */
+.refund-hint {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  margin-bottom: 12px;
+  background: var(--color-bg-card);
+  border: 1px solid var(--color-warning);
+  border-radius: var(--radius-base);
+  font-size: 13px;
+  color: var(--color-text-regular);
+}
+
+.remark-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 8px;
+}
+
+.remark-tip { font-size: 12px; color: var(--color-text-secondary); }
+
+@media (max-width: 900px) {
+  .order-stats { grid-template-columns: repeat(3, 1fr); }
+}
 </style>

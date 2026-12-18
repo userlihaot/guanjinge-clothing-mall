@@ -17,10 +17,40 @@
       <el-table v-loading="loading" :data="refundList" stripe border style="width:100%" empty-text="暂无退款申请">
         <el-table-column prop="refund_no" label="退款编号" min-width="160" show-overflow-tooltip />
         <el-table-column prop="order_no" label="订单号" min-width="160" show-overflow-tooltip />
+        <el-table-column label="退款类型" width="100" align="center">
+          <template #default="{ row }">
+            <el-tag :type="row.type === 2 ? 'warning' : 'info'" size="small">
+              {{ row.type === 2 ? '退货退款' : '仅退款' }}
+            </el-tag>
+          </template>
+        </el-table-column>
         <el-table-column label="退款金额" width="120" align="center">
           <template #default="{ row }"><span class="amount-text">¥{{ fmt(row.refund_amount) }}</span></template>
         </el-table-column>
         <el-table-column prop="reason" label="退款原因" min-width="160" show-overflow-tooltip />
+        <el-table-column label="凭证图片" width="130">
+          <template #default="{ row }">
+            <div v-if="splitImages(row.images).length" class="img-list">
+              <el-image
+                v-for="(img, i) in splitImages(row.images)"
+                :key="i"
+                :src="img"
+                :preview-src-list="splitImages(row.images)"
+                :initial-index="i"
+                preview-teleported
+                style="width: 36px; height: 36px; border-radius: 4px"
+                fit="cover"
+              />
+            </div>
+            <span v-else class="muted">--</span>
+          </template>
+        </el-table-column>
+        <el-table-column label="退货物流" min-width="170">
+          <template #default="{ row }">
+            <span v-if="row.return_logistics_company">{{ row.return_logistics_company }}（{{ row.return_logistics_no }}）</span>
+            <span v-else class="muted">未登记</span>
+          </template>
+        </el-table-column>
         <el-table-column label="状态" width="90" align="center">
           <template #default="{ row }">
             <el-tag :type="statusTag(row.status)" size="small">{{ statusText(row.status) }}</el-tag>
@@ -29,13 +59,14 @@
         <el-table-column label="处理时间" min-width="150">
           <template #default="{ row }">{{ row.handle_time || '--' }}</template>
         </el-table-column>
-        <el-table-column label="操作" width="140" align="center" fixed="right">
+        <el-table-column label="操作" width="220" align="center" fixed="right">
           <template #default="{ row }">
             <template v-if="row.status === 0">
               <el-button type="success" size="small" plain @click="openApprove(row)">同意</el-button>
               <el-button type="danger" size="small" plain @click="openReject(row)">拒绝</el-button>
             </template>
-            <template v-else-if="row.status === 1 || row.status === 2 || row.status === 3">
+            <el-button v-if="row.type === 2" type="warning" size="small" link @click="openLogistics(row)">登记退货物流</el-button>
+            <template v-if="row.status === 1 || row.status === 2 || row.status === 3">
               <el-button type="danger" size="small" link @click="openDelete(row)">删除</el-button>
             </template>
           </template>
@@ -105,6 +136,22 @@
         <el-button type="danger" :loading="actionLoading" @click="doDelete">确认删除</el-button>
       </template>
     </el-dialog>
+
+    <!-- ========== 登记退货物流 Dialog ========== -->
+    <el-dialog v-model="logisticsVisible" title="登记退货物流" width="440px" :close-on-click-modal="false" destroy-on-close>
+      <el-form ref="logisticsFormRef" :model="logisticsForm" :rules="logisticsRules" label-width="90px">
+        <el-form-item label="快递公司" prop="company">
+          <el-input v-model="logisticsForm.company" placeholder="例如：顺丰速运" />
+        </el-form-item>
+        <el-form-item label="快递单号" prop="logisticsNo">
+          <el-input v-model="logisticsForm.logisticsNo" placeholder="请输入退货快递单号" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="logisticsVisible=false">取消</el-button>
+        <el-button type="primary" :loading="actionLoading" @click="doLogistics">确定</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -131,10 +178,46 @@ const rejectFormRef = ref(null)
 const rejectForm = reactive({ reason: '' })
 // 删除
 const deleteVisible = ref(false)
+// 登记退货物流
+const logisticsVisible = ref(false)
+const logisticsFormRef = ref(null)
+const logisticsForm = reactive({ company: '', logisticsNo: '' })
+const logisticsRules = {
+  company: [{ required: true, message: '请输入快递公司', trigger: 'blur' }],
+  logisticsNo: [{ required: true, message: '请输入快递单号', trigger: 'blur' }],
+}
 
 function statusText(s) { const m={0:'待处理',1:'已同意',2:'已拒绝',3:'已同意'}; return m[s]||'未知' }
 function statusTag(s) { const m={0:'warning',1:'success',2:'danger',3:'success'}; return m[s]||'info' }
 function fmt(v) { return v===null||v===undefined?'--':Number(v).toFixed(2) }
+function splitImages(v) {
+  if (!v) return []
+  return String(v).split(',').map((s) => s.trim()).filter(Boolean)
+}
+
+// 登记退货物流
+function openLogistics(row) {
+  currentItem.value = row
+  logisticsForm.company = row.return_logistics_company || ''
+  logisticsForm.logisticsNo = row.return_logistics_no || ''
+  logisticsVisible.value = true
+}
+async function doLogistics() {
+  const valid = await logisticsFormRef.value?.validate().catch(() => false)
+  if (!valid) return
+  actionLoading.value = true
+  try {
+    const res = await adminApi.recordRefundLogistics(currentItem.value.id, {
+      company: logisticsForm.company,
+      logisticsNo: logisticsForm.logisticsNo,
+    })
+    if (res && res.code === 200) {
+      ElMessage.success('退货物流已登记')
+      logisticsVisible.value = false
+      fetch()
+    }
+  } catch {} finally { actionLoading.value = false }
+}
 
 async function fetch() {
   loading.value = true
@@ -192,4 +275,6 @@ onMounted(()=>fetch())
 .cb-row { display:flex; justify-content:space-between; align-items:center; padding:8px 0; border-bottom:1px dashed var(--color-border); font-size:14px; color:var(--color-text-regular) }
 .cb-row:last-child { border-bottom:none }
 .cb-mono { font-family:monospace; font-size:13px; color:var(--color-text-primary) }
+.img-list { display:flex; flex-wrap:wrap; gap:4px }
+.muted { color:var(--color-text-placeholder); font-size:12px }
 </style>

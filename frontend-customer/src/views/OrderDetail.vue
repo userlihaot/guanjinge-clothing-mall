@@ -216,6 +216,21 @@
             show-word-limit
           />
         </el-form-item>
+        <el-form-item label="凭证图片">
+          <div class="img-upload">
+            <div v-for="(img, i) in refundForm.images" :key="i" class="up-img-item">
+              <el-image :src="img" style="width:60px;height:60px;border-radius:4px" fit="cover" :preview-src-list="refundForm.images" :initial-index="i" preview-teleported />
+              <span class="up-img-del" @click="refundForm.images.splice(i, 1)">×</span>
+            </div>
+            <el-upload
+              :show-file-list="false"
+              accept=".jpg,.jpeg,.png,.gif,.webp"
+              :http-request="handleRefundImageUpload"
+            >
+              <el-button size="small" plain>上传图片</el-button>
+            </el-upload>
+          </div>
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="refundDialogVisible = false">取消</el-button>
@@ -263,6 +278,21 @@
               show-word-limit
             />
           </el-form-item>
+          <el-form-item label="评价图片">
+            <div class="img-upload">
+              <div v-for="(img, i) in reviewForm.images" :key="i" class="up-img-item">
+                <el-image :src="img" style="width:60px;height:60px;border-radius:4px" fit="cover" :preview-src-list="reviewForm.images" :initial-index="i" preview-teleported />
+                <span class="up-img-del" @click="reviewForm.images.splice(i, 1)">×</span>
+              </div>
+              <el-upload
+                :show-file-list="false"
+                accept=".jpg,.jpeg,.png,.gif,.webp"
+                :http-request="handleReviewImageUpload"
+              >
+                <el-button size="small" plain>上传图片</el-button>
+              </el-upload>
+            </div>
+          </el-form-item>
           <el-form-item label="匿名评价">
             <el-switch v-model="reviewForm.isAnonymous" />
           </el-form-item>
@@ -283,7 +313,22 @@ import { ref, reactive, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Clock, Van, Box, CircleCheckFilled, CircleClose, StarFilled } from '@element-plus/icons-vue'
-import { orderApi, refundApi, reviewApi } from '@/api'
+import { orderApi, refundApi, reviewApi, fileApi } from '@/api'
+
+// 上传图片（凭证/评价图片）通用方法
+async function uploadReviewImage(options, target) {
+  try {
+    const res = await fileApi.upload(options.file)
+    if (res && res.code === 200 && res.data && res.data.url) {
+      target.push(res.data.url)
+      ElMessage.success('上传成功')
+    }
+  } catch {
+    // 错误由拦截器提示
+  }
+}
+function handleRefundImageUpload(options) { return uploadReviewImage(options, refundForm.images) }
+function handleReviewImageUpload(options) { return uploadReviewImage(options, reviewForm.images) }
 
 const route = useRoute()
 const router = useRouter()
@@ -368,6 +413,7 @@ const refundForm = reactive({
   type: 1,
   refundAmount: 0,
   reason: '',
+  images: [],
 })
 const refundRules = {
   type: [{ required: true, message: '请选择退款类型', trigger: 'change' }],
@@ -379,6 +425,7 @@ function handleRefund() {
   refundForm.type = 1
   refundForm.refundAmount = order.value ? Number(order.value.real_amount) : 0
   refundForm.reason = ''
+  refundForm.images = []
   refundDialogVisible.value = true
 }
 
@@ -392,6 +439,7 @@ async function handleRefundSubmit() {
       type: refundForm.type,
       refundAmount: refundForm.refundAmount,
       reason: refundForm.reason,
+      images: refundForm.images,
     })
     ElMessage.success('退款申请已提交')
     refundDialogVisible.value = false
@@ -409,6 +457,7 @@ const reviewForm = reactive({
   star: 5,
   content: '',
   isAnonymous: false,
+  images: [],
 })
 const reviewRules = {
   star: [{ required: true, message: '请给出评分', trigger: 'change' }],
@@ -420,6 +469,7 @@ function handleReview() {
   reviewForm.star = 5
   reviewForm.content = ''
   reviewForm.isAnonymous = false
+  reviewForm.images = []
   reviewDialogVisible.value = true
 }
 
@@ -440,6 +490,7 @@ async function handleReviewSubmit() {
         star: reviewForm.star,
         content: reviewForm.content,
         isAnonymous: reviewForm.isAnonymous,
+        images: reviewForm.images,
       })
       if (res.code !== 200) {
         ElMessage.error(res.message || '评价失败')
@@ -686,5 +737,32 @@ onMounted(() => {
   .info-grid {
     grid-template-columns: 1fr;
   }
+}
+
+.img-upload {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.up-img-item {
+  position: relative;
+  display: inline-block;
+}
+
+.up-img-del {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  width: 18px;
+  height: 18px;
+  line-height: 16px;
+  text-align: center;
+  border-radius: 50%;
+  background: var(--color-danger);
+  color: #fff;
+  font-size: 14px;
+  cursor: pointer;
 }
 </style>

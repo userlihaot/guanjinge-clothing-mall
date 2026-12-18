@@ -81,6 +81,26 @@ router.get('/product/:productId', async (req, res) => {
     }
 });
 
+// GET /api/review/my - 我的评价（含审核状态）
+router.get('/my', auth, async (req, res) => {
+    try {
+        const { page = 1, size = 10 } = req.query;
+        const offset = (parseInt(page) - 1) * parseInt(size);
+        const [rows] = await pool.query(
+            `SELECT r.*, p.name AS product_name, p.cover_image
+             FROM review r JOIN product p ON r.product_id = p.id
+             WHERE r.user_id = ? AND r.deleted = 0
+             ORDER BY r.create_time DESC LIMIT ? OFFSET ?`,
+            [req.user.userId, parseInt(size), offset]
+        );
+        const [[{ total }]] = await pool.query('SELECT COUNT(*) AS total FROM review WHERE user_id = ? AND deleted = 0', [req.user.userId]);
+        res.json({ code: 200, message: 'success', data: { total, page: parseInt(page), records: rows } });
+    } catch (err) {
+        console.error('获取我的评价失败:', err);
+        res.json({ code: 500, message: '获取失败', data: null });
+    }
+});
+
 // POST /api/review/append/:reviewId - 追评（需登录）
 router.post('/append/:reviewId', auth, async (req, res) => {
     try {

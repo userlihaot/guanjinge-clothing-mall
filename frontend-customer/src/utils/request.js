@@ -22,9 +22,12 @@ let handlingUnauthorized = false
  * 这里必须同时清掉 Pinia 持久化在 localStorage 里的 store：
  * 只删 token 的话，顶栏仍会显示"已登录"的头像和昵称。
  */
-async function handleUnauthorized() {
+async function handleUnauthorized(message) {
   if (handlingUnauthorized) return
   handlingUnauthorized = true
+
+  // 把后端给的原因显示出来（例如"账号已被禁用"），而不是一律说"登录已过期"
+  if (message) ElMessage.warning(message)
 
   const currentPath = (window.location.hash || '').replace(/^#/, '') || '/'
 
@@ -103,8 +106,8 @@ request.interceptors.response.use(
           ElMessage.error(data?.message || '请求参数有误')
           break
         case 401:
-          // 未登录或 token 过期：清理登录态并跳转登录页（保留 redirect）
-          handleUnauthorized()
+          // 未登录 / token 过期 / 账号被禁用：清理登录态并跳转登录页（保留 redirect）
+          handleUnauthorized(data?.message)
           break
         case 403:
           ElMessage.error(data?.message || '无权执行此操作')

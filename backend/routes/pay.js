@@ -4,6 +4,7 @@
 const router = require('express').Router();
 const pool = require('../config/db');
 const auth = require('../middleware/auth');
+const { cancelUnpaidOrder } = require('../utils/orderCancel');
 
 // POST /api/pay/do-pay - 发起支付（需登录）
 router.post('/do-pay', auth, async (req, res) => {
@@ -22,9 +23,9 @@ router.post('/do-pay', auth, async (req, res) => {
         }
         const order = orders[0];
         // 检查是否超时
-        if (new Date() > new Date(order.pay_deadline)) {
-            // 自动取消
-            await pool.query('UPDATE order_master SET status = 4, cancel_time = NOW(), cancel_reason = ? WHERE order_no = ?', ['支付超时自动取消', orderNo]);
+        if (order.pay_deadline && new Date() > new Date(order.pay_deadline)) {
+            // 超时：自动取消并回滚库存/销量、退回优惠券
+            await cancelUnpaidOrder(pool, orderNo, '支付超时自动取消');
             return res.json({ code: 400, message: '订单已超时取消', data: null });
         }
         // 模拟支付：生成支付链接

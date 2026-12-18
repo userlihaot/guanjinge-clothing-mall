@@ -4,6 +4,7 @@
 const router = require('express').Router();
 const pool = require('../config/db');
 const auth = require('../middleware/auth');
+const { restoreOrderStatusAfterRefund } = require('../utils/orderRestore');
 
 router.use(auth);
 
@@ -69,12 +70,8 @@ router.put('/cancel/:id', async (req, res) => {
             return res.json({ code: 400, message: '退款申请不存在或无法取消', data: null });
         }
         const refund = refunds[0];
-        // 恢复订单状态为退款前的状态（从已完成/待收货恢复）
-        const [orders] = await pool.query('SELECT * FROM order_master WHERE order_no = ?', [refund.order_no]);
-        if (orders.length > 0) {
-            // 恢复到已完成状态（因为退款只能从 status 1/2/3 发起）
-            await pool.query('UPDATE order_master SET status = 3 WHERE order_no = ?', [refund.order_no]);
-        }
+        // 撤销退款：把订单恢复到申请前的状态（待发货/待收货/已完成），不能一律写成已完成
+        await restoreOrderStatusAfterRefund(pool, refund.order_no);
         // 标记退款申请为已删除
         await pool.query('UPDATE refund SET deleted = 1 WHERE id = ?', [req.params.id]);
         res.json({ code: 200, message: '退款申请已取消', data: null });

@@ -197,8 +197,9 @@ const router = useRouter()
 // 默认占位图片
 const defaultImg = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMzAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMzAwIiBoZWlnaHQ9IjMwMCIgZmlsbD0iI0ZERjVFRCIvPjx0ZXh0IHg9IjUwJSIgeT0iNTAlIiBmb250LWZhbWlseT0ic2VyaWYiIGZvbnQtc2l6ZT0iMjAiIGZpbGw9IiNEOEE1NzQiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGR5PSIuM2VtIj7op4Lpm4zplos8L3RleHQ+PC9zdmc+'
 
-// 分类数据（key对应数据库category表的id）
-const categories = [
+// ============ 分类 ============
+// 兜底分类（数据库读取失败时使用）
+const FALLBACK_CATEGORIES = [
   { key: 1, name: '唐制汉服', emoji: '👘' },
   { key: 2, name: '宋制汉服', emoji: '🎋' },
   { key: 3, name: '明制汉服', emoji: '🏮' },
@@ -207,6 +208,39 @@ const categories = [
   { key: 6, name: '改良古装', emoji: '✨' },
   { key: 7, name: '古风演出服', emoji: '🎭' },
 ]
+// 分类默认图标（与论文“图标加名称”的设计一致）
+const DEFAULT_CATEGORY_ICONS = {
+  '唐制汉服': '👘', '宋制汉服': '🎋', '明制汉服': '🏮', '古风婚服': '💒',
+  '古风配饰': '💎', '改良古装': '✨', '古风演出服': '🎭',
+}
+const categories = ref(FALLBACK_CATEGORIES)
+
+// icon 字段可能是 Emoji，也可能是图片地址（历史数据/外链）；
+// 首页分类区按论文设计只展示图标，遇到图片地址或空值时回退到默认 Emoji，
+// 避免把 URL 原样显示在分类卡片上。
+function categoryEmoji(c) {
+  const icon = String(c.icon || '').trim()
+  const isImageUrl = /^(https?:\/\/|\/|\.\/|data:image\/)/i.test(icon)
+  if (icon && !isImageUrl) return icon
+  return DEFAULT_CATEGORY_ICONS[String(c.name || '').trim()] || '🏷️'
+}
+
+async function fetchCategories() {
+  try {
+    const res = await productApi.getCategories()
+    const data = res?.data
+    const list = Array.isArray(data) ? data : (data?.records || [])
+    if (list.length) {
+      categories.value = list.map((c) => ({
+        key: c.id,
+        name: c.name,
+        emoji: categoryEmoji(c),
+      }))
+    }
+  } catch {
+    // 失败时保留兜底分类
+  }
+}
 
 // 热销商品列表
 const hotProducts = ref([])
@@ -219,10 +253,9 @@ const loading = ref(false)
 async function fetchHotProducts() {
   try {
     const res = await productApi.getHot()
-    console.log('热销商品接口返回:', JSON.stringify(res, null, 2))
     // 后端返回 { code:200, data:[...] }，拦截器提取后 res 就是整个对象
     const list = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : (Array.isArray(res?.data?.records) ? res.data.records : []))
-    hotProducts.value = list.slice(0, 4)
+    hotProducts.value = list.slice(0, 8)
   } catch (error) {
     console.error('获取热销商品失败:', error)
     hotProducts.value = []
@@ -233,9 +266,8 @@ async function fetchHotProducts() {
 async function fetchNewProducts() {
   try {
     const res = await productApi.getNew()
-    console.log('新品商品接口返回:', JSON.stringify(res, null, 2))
     const list = Array.isArray(res) ? res : (Array.isArray(res?.data) ? res.data : (Array.isArray(res?.data?.records) ? res.data.records : []))
-    newProducts.value = list.slice(0, 4)
+    newProducts.value = list.slice(0, 8)
   } catch (error) {
     console.error('获取新品商品失败:', error)
     newProducts.value = []
@@ -254,6 +286,7 @@ function goToDetail(id) {
 
 // 页面加载时获取数据
 onMounted(() => {
+  fetchCategories()
   fetchHotProducts()
   fetchNewProducts()
 })

@@ -42,6 +42,22 @@
           </template>
         </el-table-column>
         <el-table-column prop="sort_order" label="排序" width="80" align="center" />
+        <el-table-column label="状态" width="110" align="center">
+          <template #default="{ row }">
+            <el-switch
+              v-model="row.status"
+              :active-value="1"
+              :inactive-value="0"
+              active-text="启用"
+              inactive-text="停用"
+              inline-prompt
+              size="small"
+              :loading="togglingIds.has(row.id)"
+              :disabled="togglingIds.has(row.id)"
+              @change="handleToggleStatus(row)"
+            />
+          </template>
+        </el-table-column>
         <el-table-column label="操作" width="140" align="center" fixed="right">
           <template #default="{ row }">
             <el-button type="primary" size="small" :icon="Edit" link @click="handleEdit(row)">编辑</el-button>
@@ -69,6 +85,9 @@
         <el-form-item label="排序值" prop="sortOrder">
           <el-input-number v-model="editing.sortOrder" :min="0" :step="1" style="width:100%" />
         </el-form-item>
+        <el-form-item label="状态">
+          <el-switch v-model="editing.status" :active-value="1" :inactive-value="0" active-text="启用" inactive-text="停用" inline-prompt />
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="dialogVisible = false">取消</el-button>
@@ -90,8 +109,11 @@ const dialogVisible = ref(false)
 const submitLoading = ref(false)
 const formRef = ref(null)
 
-const editing = reactive({ id: null, name: '', icon: '', sortOrder: 0 })
+const editing = reactive({ id: null, name: '', icon: '', sortOrder: 0, status: 1 })
 const formRules = { name: [{ required: true, message: '请输入分类名称', trigger: 'blur' }] }
+
+// 正在切换状态的分类 id，防止连点
+const togglingIds = ref(new Set())
 
 // 记录哪些行的图片已经确认加载成功，成功后把默认图标替换成图片
 const loadedIcons = reactive({})
@@ -152,7 +174,7 @@ async function fetchCategories() {
 }
 
 function handleAdd() {
-  editing.id = null; editing.name = ''; editing.icon = ''; editing.sortOrder = 0
+  editing.id = null; editing.name = ''; editing.icon = ''; editing.sortOrder = 0; editing.status = 1
   dialogVisible.value = true
 }
 
@@ -161,7 +183,23 @@ function handleEdit(row) {
   editing.name = row.name
   editing.icon = row.icon || ''
   editing.sortOrder = row.sort_order || 0
+  editing.status = Number(row.status) === 0 ? 0 : 1
   dialogVisible.value = true
+}
+
+async function handleToggleStatus(row) {
+  if (togglingIds.value.has(row.id)) return
+  togglingIds.value.add(row.id)
+  try {
+    const res = await adminApi.updateCategory(row.id, { status: row.status })
+    if (res && res.code === 200) {
+      ElMessage.success(row.status === 1 ? '已启用' : '已停用')
+    } else {
+      row.status = row.status === 1 ? 0 : 1
+    }
+  } catch {
+    row.status = row.status === 1 ? 0 : 1
+  } finally { togglingIds.value.delete(row.id) }
 }
 
 async function handleSubmit() {
@@ -169,7 +207,7 @@ async function handleSubmit() {
   if (!valid) return
   submitLoading.value = true
   try {
-    const data = { name: editing.name, icon: editing.icon, sortOrder: editing.sortOrder }
+    const data = { name: editing.name, icon: editing.icon, sortOrder: editing.sortOrder, status: editing.status }
     const res = editing.id
       ? await adminApi.updateCategory(editing.id, data)
       : await adminApi.createCategory(data)

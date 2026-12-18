@@ -109,7 +109,7 @@ request.interceptors.response.use(
         case 401:
           // 未授权或 token 过期
           error.userMessage = data?.message || '登录已失效，请重新登录'
-          handleAuthFailure()
+          handleAuthFailure(data?.message)
           break
         case 403:
           // 权限不足（例如拿用户 token 访问管理员接口），

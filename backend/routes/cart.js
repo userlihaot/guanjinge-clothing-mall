@@ -131,6 +131,18 @@ router.delete('/batch', async (req, res) => {
     }
 });
 
+// DELETE /api/cart/clear - 清空当前用户购物车
+// 必须放在 /:ids 之前，否则 Express 会把 "clear" 匹配成 :ids
+router.delete('/clear', async (req, res) => {
+    try {
+        await pool.query('DELETE FROM cart WHERE user_id = ?', [req.user.userId]);
+        res.json({ code: 200, message: '购物车已清空', data: null });
+    } catch (err) {
+        console.error('清空购物车失败:', err);
+        res.json({ code: 500, message: '操作失败', data: null });
+    }
+});
+
 // DELETE /api/cart/:ids - 删除购物车商品 (ids: 1,2,3)
 router.delete('/:ids', async (req, res) => {
     try {

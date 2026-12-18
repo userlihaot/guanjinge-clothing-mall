@@ -30,16 +30,17 @@ router.get('/list', async (req, res) => {
         }
         // 价格区间
         if (minPrice) {
-            sql += ' AND p.promotion_price >= ?';
-            countSql += ' AND (p.promotion_price IS NOT NULL AND p.promotion_price >= ? OR p.promotion_price IS NULL AND p.price >= ?)';
+            // 用实际售价（有促销价用促销价，否则用原价）比较；原先只看 promotion_price 会漏掉无促销价的商品
+            sql += ' AND COALESCE(p.promotion_price, p.price) >= ?';
+            countSql += ' AND COALESCE(p.promotion_price, p.price) >= ?';
             params.push(minPrice);
-            countParams.push(minPrice, minPrice);
+            countParams.push(minPrice);
         }
         if (maxPrice) {
-            sql += ' AND p.promotion_price <= ?';
-            countSql += ' AND (p.promotion_price IS NOT NULL AND p.promotion_price <= ? OR p.promotion_price IS NULL AND p.price <= ?)';
+            sql += ' AND COALESCE(p.promotion_price, p.price) <= ?';
+            countSql += ' AND COALESCE(p.promotion_price, p.price) <= ?';
             params.push(maxPrice);
-            countParams.push(maxPrice, maxPrice);
+            countParams.push(maxPrice);
         }
         // 关键词搜索
         if (keyword) {
@@ -79,7 +80,7 @@ router.get('/list', async (req, res) => {
 router.get('/hot', async (req, res) => {
     try {
         const [rows] = await pool.query(
-            'SELECT * FROM product WHERE deleted = 0 AND status = 1 AND is_hot = 1 ORDER BY sales_count DESC LIMIT 10'
+            'SELECT * FROM product WHERE deleted = 0 AND status = 1 AND is_hot = 1 ORDER BY sales_count DESC LIMIT 8'
         );
         res.json({ code: 200, message: 'success', data: rows });
     } catch (err) {
@@ -92,7 +93,7 @@ router.get('/hot', async (req, res) => {
 router.get('/new', async (req, res) => {
     try {
         const [rows] = await pool.query(
-            'SELECT * FROM product WHERE deleted = 0 AND status = 1 AND is_new = 1 ORDER BY create_time DESC LIMIT 10'
+            'SELECT * FROM product WHERE deleted = 0 AND status = 1 AND is_new = 1 ORDER BY create_time DESC LIMIT 8'
         );
         res.json({ code: 200, message: 'success', data: rows });
     } catch (err) {
@@ -140,7 +141,8 @@ router.get('/search', async (req, res) => {
 // GET /api/product/categories - 获取所有分类
 router.get('/categories', async (req, res) => {
     try {
-        const [rows] = await pool.query('SELECT * FROM category WHERE deleted = 0 ORDER BY sort_order ASC');
+        // 只返回启用的分类（停用的分类不在前台展示）
+        const [rows] = await pool.query('SELECT * FROM category WHERE deleted = 0 AND status = 1 ORDER BY sort_order ASC');
         res.json({ code: 200, message: 'success', data: rows });
     } catch (err) {
         console.error('获取分类失败:', err);
@@ -161,12 +163,13 @@ router.get('/:id', async (req, res) => {
             return res.json({ code: 400, message: '商品不存在', data: null });
         }
         const product = products[0];
-        // 商品图片
+        // 商品图片：type=1 为主图（详情页轮播），type=2 为详情图
         const [images] = await pool.query(
-            'SELECT image_url FROM product_image WHERE product_id = ? AND deleted = 0 ORDER BY sort_order',
+            'SELECT image_url, type FROM product_image WHERE product_id = ? AND deleted = 0 ORDER BY sort_order',
             [id]
         );
-        product.imageList = images.map(img => img.image_url);
+        product.imageList = images.filter(img => Number(img.type) !== 2).map(img => img.image_url);
+        product.detailImages = images.filter(img => Number(img.type) === 2).map(img => img.image_url);
         // 商品规格SKU
         const [skus] = await pool.query(
             'SELECT * FROM product_sku WHERE product_id = ? AND deleted = 0 AND status = 1',

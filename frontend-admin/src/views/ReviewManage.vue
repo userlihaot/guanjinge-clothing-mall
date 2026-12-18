@@ -285,7 +285,7 @@ async function handleRejectSubmit() {
 
   rejectLoading.value = true
   try {
-    const res = await adminApi.auditReview(currentRejectReview.value.id, 2)
+    const res = await adminApi.auditReview(currentRejectReview.value.id, 2, rejectForm.reason)
     if (res.code === 200) {
       ElMessage.success('已驳回该评价')
       rejectDialogVisible.value = false

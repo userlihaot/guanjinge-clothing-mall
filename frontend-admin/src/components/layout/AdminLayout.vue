@@ -53,6 +53,12 @@
           <template #title>优惠券</template>
         </el-menu-item>
 
+        <!-- 轮播图管理 -->
+        <el-menu-item index="/banners">
+          <el-icon><PictureFilled /></el-icon>
+          <template #title>轮播图管理</template>
+        </el-menu-item>
+
         <!-- 评价审核 -->
         <el-menu-item index="/reviews">
           <el-icon><StarFilled /></el-icon>
@@ -151,7 +157,7 @@ import { useRoute, useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import {
   DataAnalysis, Goods, List, UserFilled,
-  Ticket, StarFilled, Money,
+  Ticket, StarFilled, Money, PictureFilled,
   Setting, Fold, Expand, ArrowDown, SwitchButton,
   WarningFilled, Grid
 } from '@element-plus/icons-vue'

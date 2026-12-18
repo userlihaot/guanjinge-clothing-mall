@@ -66,6 +66,13 @@ const routes = [
         meta: { title: '优惠券管理', icon: 'Ticket' }
       },
       {
+        // 轮播图管理
+        path: 'banners',
+        name: 'BannerManage',
+        component: () => import('@/views/BannerManage.vue'),
+        meta: { title: '轮播图管理', icon: 'PictureFilled' }
+      },
+      {
         // 评价审核
         path: 'reviews',
         name: 'ReviewManage',

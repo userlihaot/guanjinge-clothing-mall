@@ -71,7 +71,7 @@
             <el-radio-button value="sales">销量</el-radio-button>
             <el-radio-button value="price_asc">价格↑</el-radio-button>
             <el-radio-button value="price_desc">价格↓</el-radio-button>
-            <el-radio-button value="new">最新</el-radio-button>
+            <el-radio-button value="newest">最新</el-radio-button>
           </el-radio-group>
         </div>
 
@@ -173,7 +173,8 @@ const route = useRoute()
 const defaultImg = 'data:image/svg+xml;base64,PHN2ZyB3aWR0aD0iMzAwIiBoZWlnaHQ9IjMwMCIgeG1sbnM9Imh0dHA6Ly93d3cudzMub3JnLzIwMDAvc3ZnIj48cmVjdCB3aWR0aD0iMzAwIiBoZWlnaHQ9IjMwMCIgZmlsbD0iI0ZERjVFRCIvPjx0ZXh0IHg9IjUwJSIgeT0iNTAlIiBmb250LWZhbWlseT0ic2VyaWYiIGZvbnQtc2l6ZT0iMjAiIGZpbGw9IiNEOEE1NzQiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGR5PSIuM2VtIj7op4Lpm4zplos8L3RleHQ+PC9zdmc+'
 
 // 分类列表（key对应数据库category表的id）
-const categoryList = [
+// 从分类表读取；读取失败时回退到默认列表
+const FALLBACK_CATEGORIES = [
   { key: 1, name: '唐制汉服' },
   { key: 2, name: '宋制汉服' },
   { key: 3, name: '明制汉服' },
@@ -182,6 +183,20 @@ const categoryList = [
   { key: 6, name: '改良古装' },
   { key: 7, name: '古风演出服' },
 ]
+const categoryList = ref(FALLBACK_CATEGORIES)
+
+async function fetchCategories() {
+  try {
+    const res = await productApi.getCategories()
+    const data = res?.data
+    const list = Array.isArray(data) ? data : (data?.records || [])
+    if (list.length) {
+      categoryList.value = list.map((c) => ({ key: c.id, name: c.name }))
+    }
+  } catch {
+    // 保留兜底分类
+  }
+}
 
 // 筛选条件
 const filters = reactive({
@@ -332,6 +347,7 @@ watch(
 
 // 页面加载
 onMounted(() => {
+  fetchCategories()
   initFromQuery()
   fetchProducts()
 })

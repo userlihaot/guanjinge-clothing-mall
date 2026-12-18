@@ -266,8 +266,10 @@ async function handleSendSms() {
   }
 
   try {
-    await userApi.sendSms(smsForm.mobile)
-    ElMessage.success('验证码已发送至您的手机')
+    const res = await userApi.sendSms(smsForm.mobile)
+    // 模拟短信：后端把验证码放在返回的 data.code 里，演示时可直接输入
+    const demoCode = res && res.data && res.data.code
+    ElMessage.success(demoCode ? `验证码已发送（演示验证码：${demoCode}）` : '验证码已发送至您的手机')
     // 启动60秒倒计时
     smsCountdown.value = 60
     countdownTimer = setInterval(() => {

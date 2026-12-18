@@ -97,8 +97,16 @@ router.post('/login/sms', async (req, res) => {
         if (!phone || !code) {
             return res.json({ code: 400, message: '手机号和验证码不能为空', data: null });
         }
-        // 验证短信码（模拟：接受任意6位数字）
-        // 正式环境应查询sms_code表校验
+        // 校验验证码：必须存在、未过期、未使用（不能随便填 6 位数字就登录）
+        const [codes] = await pool.query(
+            "SELECT id FROM sms_code WHERE phone = ? AND code = ? AND type = 'login' AND used = 0 AND expire_time > NOW() ORDER BY create_time DESC LIMIT 1",
+            [phone, String(code)]
+        );
+        if (codes.length === 0) {
+            return res.json({ code: 400, message: '验证码不正确或已过期', data: null });
+        }
+        // 标记为已使用，防止重复使用
+        await pool.query('UPDATE sms_code SET used = 1 WHERE id = ?', [codes[0].id]);
         let [users] = await pool.query(
             'SELECT id, username, phone, nickname, avatar, status FROM user WHERE phone = ? AND deleted = 0',
             [phone]
@@ -136,6 +144,14 @@ router.post('/sms', async (req, res) => {
         const { phone, type } = req.body;
         if (!phone) {
             return res.json({ code: 400, message: '手机号不能为空', data: null });
+        }
+        // 同一手机号 60 秒内只能获取一次验证码
+        const [recent] = await pool.query(
+            'SELECT id FROM sms_code WHERE phone = ? AND create_time > DATE_SUB(NOW(), INTERVAL 60 SECOND) LIMIT 1',
+            [phone]
+        );
+        if (recent.length > 0) {
+            return res.json({ code: 400, message: '操作过于频繁，请稍后再试', data: null });
         }
         // 生成6位随机验证码
         const code = String(Math.floor(100000 + Math.random() * 900000));

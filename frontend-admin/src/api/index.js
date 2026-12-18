@@ -32,6 +32,9 @@ export const adminApi = {
   deleteProduct(id) {
     return request.delete(`/admin/products/${id}`)
   },
+  batchDeleteProducts(ids) {
+    return request.delete('/admin/products/batch', { data: { ids } })
+  },
   shelveProduct(id) {
     return request.put(`/admin/products/${id}/shelve`)
   },
@@ -55,6 +58,12 @@ export const adminApi = {
   deleteOrder(orderNo) {
     return request.delete(`/admin/orders/${orderNo}`)
   },
+  getOrderStats() {
+    return request.get('/admin/orders/stats')
+  },
+  updateOrderRemark(orderNo, remark) {
+    return request.put(`/admin/orders/${orderNo}/remark`, { remark })
+  },
 
   // ==================== 用户管理 ====================
   getUsers(params = {}) {
@@ -67,24 +76,58 @@ export const adminApi = {
   toggleUserStatus(id, status) {
     return request.put(`/admin/users/${id}/status`, { status })
   },
+  resetUserPassword(id) {
+    return request.put(`/admin/users/${id}/reset-password`)
+  },
+  deleteUser(id) {
+    return request.delete(`/admin/users/${id}`)
+  },
 
   // ==================== 优惠券管理 ====================
-  getCoupons() {
-    return request.get('/admin/coupons')
+  getCoupons(params = {}) {
+    return request.get('/admin/coupons', { params })
+  },
+  getCouponStats(id) {
+    return request.get(`/admin/coupons/${id}/stats`)
   },
   createCoupon(data) {
     return request.post('/admin/coupons', data)
   },
+  updateCoupon(id, data) {
+    return request.put(`/admin/coupons/${id}`, data)
+  },
   deleteCoupon(id) {
     return request.delete(`/admin/coupons/${id}`)
+  },
+
+  // ==================== 轮播图管理 ====================
+  getBanners() {
+    return request.get('/admin/banners')
+  },
+  createBanner(data) {
+    return request.post('/admin/banners', data)
+  },
+  updateBanner(id, data) {
+    return request.put(`/admin/banners/${id}`, data)
+  },
+  deleteBanner(id) {
+    return request.delete(`/admin/banners/${id}`)
+  },
+
+  // ==================== 文件上传 ====================
+  uploadFile(file) {
+    const fd = new FormData()
+    fd.append('file', file)
+    // 不手动设置 Content-Type，交给浏览器自动带上 multipart boundary
+    return request.post('/file/upload', fd)
   },
 
   // ==================== 评价审核 ====================
   getReviews(params = {}) {
     return request.get('/admin/reviews', { params })
   },
-  auditReview(id, isAudited) {
-    return request.put(`/admin/reviews/${id}/audit`, { isAudited })
+  auditReview(id, isAudited, rejectReason) {
+    return request.put(`/admin/reviews/${id}/audit`, { isAudited, rejectReason })
   },
   replyReview(id, reply) {
     return request.put(`/admin/reviews/${id}/reply`, { reply })
@@ -99,6 +142,9 @@ export const adminApi = {
   },
   deleteRefund(id) {
     return request.delete(`/admin/refunds/${id}`)
+  },
+  recordRefundLogistics(id, data) {
+    return request.put(`/admin/refunds/${id}/return-logistics`, data)
   },
 
   // ==================== 分类管理 ====================

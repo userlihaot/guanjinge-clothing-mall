@@ -15,11 +15,14 @@
       <nav class="nav-links">
         <router-link to="/" class="nav-item" active-class="nav-active">首页</router-link>
         <router-link to="/products" class="nav-item" active-class="nav-active">全部商品</router-link>
-        <router-link to="/products?categoryId=1" class="nav-item" active-class="nav-active">唐制汉服</router-link>
-        <router-link to="/products?categoryId=2" class="nav-item" active-class="nav-active">宋制汉服</router-link>
-        <router-link to="/products?categoryId=3" class="nav-item" active-class="nav-active">明制汉服</router-link>
-        <router-link to="/products?categoryId=4" class="nav-item" active-class="nav-active">古风婚服</router-link>
-        <router-link to="/products?categoryId=5" class="nav-item" active-class="nav-active">古风配饰</router-link>
+        <!-- 分类入口从分类表读取，按排序值取前五个（与论文描述一致） -->
+        <router-link
+          v-for="cat in navCategories"
+          :key="cat.id"
+          :to="`/products?categoryId=${cat.id}`"
+          class="nav-item"
+          active-class="nav-active"
+        >{{ cat.name }}</router-link>
       </nav>
 
       <!-- 右侧操作区 -->
@@ -98,10 +101,33 @@ import {
 import { useUserStore } from '@/stores/user'
 import { useCartStore } from '@/stores/cart'
 import { ElMessage } from 'element-plus'
+import { productApi } from '@/api'
 
 const router = useRouter()
 const userStore = useUserStore()
 const cartStore = useCartStore()
+
+// 导航分类：从分类表读取，取前五个；读取失败时使用默认列表
+const FALLBACK_NAV = [
+  { id: 1, name: '唐制汉服' },
+  { id: 2, name: '宋制汉服' },
+  { id: 3, name: '明制汉服' },
+  { id: 4, name: '古风婚服' },
+  { id: 5, name: '古风配饰' },
+]
+const navCategories = ref(FALLBACK_NAV)
+
+async function fetchNavCategories() {
+  try {
+    const res = await productApi.getCategories()
+    const list = Array.isArray(res?.data) ? res.data : []
+    if (list.length) {
+      navCategories.value = list.slice(0, 5).map((c) => ({ id: c.id, name: c.name }))
+    }
+  } catch {
+    // 失败时保留默认列表
+  }
+}
 
 // 搜索关键词（双向绑定）
 const searchKeyword = ref('')
@@ -127,6 +153,7 @@ function handleLogout() {
 
 // 页面加载时获取购物车数据
 onMounted(() => {
+  fetchNavCategories()
   if (userStore.isLoggedIn) {
     cartStore.fetchCart()
   }

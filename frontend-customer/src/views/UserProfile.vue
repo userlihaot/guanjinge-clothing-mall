@@ -7,7 +7,7 @@
       <div class="profile-sidebar">
         <div class="user-info-card">
           <div class="user-avatar-section">
-            <el-avatar :size="72" class="avatar">
+            <el-avatar :size="72" :src="userStore.avatar || undefined" class="avatar">
               {{ userStore.nickname.charAt(0) }}
             </el-avatar>
             <h3 class="ui-name">{{ userStore.nickname }}</h3>
@@ -48,8 +48,17 @@
           <el-menu-item index="favorites">
             <el-icon><Star /></el-icon>我的收藏
           </el-menu-item>
+          <el-menu-item index="myreviews">
+            <el-icon><ChatDotRound /></el-icon>我的评价
+          </el-menu-item>
           <el-menu-item index="coupons">
             <el-icon><Ticket /></el-icon>优惠券
+          </el-menu-item>
+          <el-menu-item index="footprint">
+            <el-icon><View /></el-icon>浏览足迹
+          </el-menu-item>
+          <el-menu-item index="refunds">
+            <el-icon><Money /></el-icon>我发起的退款
           </el-menu-item>
         </el-menu>
       </div>
@@ -84,6 +93,21 @@
             </el-form-item>
             <el-form-item label="昵称">
               <el-input v-model="profileForm.nickname" placeholder="请输入昵称" maxlength="20" />
+            </el-form-item>
+            <el-form-item label="头像">
+              <div class="avatar-upload-row">
+                <el-avatar :size="56" :src="profileForm.avatar || undefined">
+                  {{ (profileForm.nickname || '用').charAt(0) }}
+                </el-avatar>
+                <el-upload
+                  :show-file-list="false"
+                  accept=".jpg,.jpeg,.png,.gif,.webp"
+                  :http-request="handleAvatarUpload"
+                >
+                  <el-button :loading="avatarUploading" plain>上传头像</el-button>
+                </el-upload>
+                <span class="avatar-tip">支持 jpg/png/gif/webp，不超过 10MB</span>
+              </div>
             </el-form-item>
             <el-form-item label="手机号">
               <el-input v-model="profileForm.phone" placeholder="请输入手机号" maxlength="11" />
@@ -218,18 +242,57 @@
         <div v-if="activeMenu === 'favorites'" class="content-card">
           <h3 class="content-title">我的收藏</h3>
           <div v-if="favorites.length > 0" class="fav-list">
-            <div v-for="item in favorites" :key="item.id" class="fav-item" @click="$router.push(`/product/${item.productId}`)">
+            <div v-for="item in favorites" :key="item.id" class="fav-item" @click="$router.push(`/product/${item.id}`)">
               <div class="fav-img">
-                <img :src="item.product_image || item.image || defaultImg" :alt="item.product_name || item.name" />
+                <img :src="item.cover_image || item.product_image || item.image || defaultImg" :alt="item.name || item.product_name" />
               </div>
               <div class="fav-info">
-                <p class="fav-name">{{ item.product_name || item.name }}</p>
-                <p class="fav-price">&yen;{{ item.price }}</p>
+                <p class="fav-name">{{ item.name || item.product_name }}</p>
+                <p class="fav-price">&yen;{{ item.promotion_price || item.price }}</p>
               </div>
               <el-button link type="danger" size="small" @click.stop="handleRemoveFavorite(item)">取消收藏</el-button>
             </div>
           </div>
           <el-empty v-else description="暂无收藏" />
+        </div>
+
+        <!-- 浏览足迹 -->
+        <div v-if="activeMenu === 'footprint'" class="content-card">
+          <h3 class="content-title">浏览足迹</h3>
+          <div v-if="footprints.length > 0" class="fav-list">
+            <div v-for="item in footprints" :key="item.id" class="fav-item" @click="$router.push(`/product/${item.id}`)">
+              <div class="fav-img">
+                <img :src="item.cover_image || defaultImg" :alt="item.name" />
+              </div>
+              <div class="fav-info">
+                <p class="fav-name">{{ item.name }}</p>
+                <p class="fav-price">&yen;{{ item.promotion_price || item.price }}</p>
+              </div>
+            </div>
+          </div>
+          <el-empty v-else description="暂无浏览足迹" />
+        </div>
+
+        <!-- 我的评价 -->
+        <div v-if="activeMenu === 'myreviews'" class="content-card">
+          <h3 class="content-title">我的评价</h3>
+          <div v-if="myReviews.length > 0" class="my-review-list">
+            <div v-for="rv in myReviews" :key="rv.id" class="my-review-item">
+              <div class="mr-head">
+                <span class="mr-product">{{ rv.product_name }}</span>
+                <el-tag size="small" :type="rv.is_audited === 1 ? 'success' : (rv.is_audited === 2 ? 'danger' : 'warning')">
+                  {{ rv.is_audited === 1 ? '已通过' : (rv.is_audited === 2 ? '已驳回' : '待审核') }}
+                </el-tag>
+              </div>
+              <div class="mr-star">
+                <el-rate :model-value="rv.star" disabled size="small" />
+              </div>
+              <div class="mr-content">{{ rv.content }}</div>
+              <div v-if="rv.is_audited === 2 && rv.reject_reason" class="mr-reject">驳回原因：{{ rv.reject_reason }}</div>
+              <div class="mr-time">{{ rv.create_time }}</div>
+            </div>
+          </div>
+          <el-empty v-else description="暂无评价" />
         </div>
       </div>
     </div>
@@ -264,11 +327,11 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
-import { Document, User, Lock, Location, Star, Plus, Ticket } from '@element-plus/icons-vue'
+import { Document, User, Lock, Location, Star, Plus, Ticket, View, Money, ChatDotRound } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import { useUserStore } from '@/stores/user'
 import { useCartStore } from '@/stores/cart'
-import { orderApi, addressApi, favoriteApi, couponApi } from '@/api'
+import { orderApi, addressApi, favoriteApi, couponApi, footprintApi, fileApi, reviewApi } from '@/api'
 
 const router = useRouter()
 const userStore = useUserStore()
@@ -294,7 +357,26 @@ const profileForm = reactive({
   phone: '',
   gender: 'other',
   birthday: '',
+  avatar: '',
 })
+
+const avatarUploading = ref(false)
+
+// 上传头像：成功后把地址填入表单，保存资料时一并提交
+async function handleAvatarUpload(options) {
+  avatarUploading.value = true
+  try {
+    const res = await fileApi.upload(options.file)
+    if (res && res.code === 200 && res.data && res.data.url) {
+      profileForm.avatar = res.data.url
+      ElMessage.success('头像已上传，点击"保存修改"后生效')
+    }
+  } catch {
+    // 错误由拦截器提示
+  } finally {
+    avatarUploading.value = false
+  }
+}
 
 // 后端 gender 存的是 TINYINT（0-未知 1-男 2-女），单选框用的是字符串，两个方向都要转
 const GENDER_TINTY_TO_TEXT = { 0: 'other', 1: 'male', 2: 'female' }
@@ -322,9 +404,15 @@ const addressForm = reactive({
 
 // 收藏列表
 const favorites = ref([])
+// 浏览足迹
+const footprints = ref([])
 
 // 菜单切换
 function handleMenuSelect(index) {
+  if (index === 'refunds') {
+    router.push('/refunds')
+    return
+  }
   activeMenu.value = index
   if (index === 'orders') {
     fetchRecentOrders()
@@ -336,6 +424,33 @@ function handleMenuSelect(index) {
     fetchFavorites()
   } else if (index === 'coupons') {
     fetchCoupons()
+  } else if (index === 'footprint') {
+    fetchFootprints()
+  } else if (index === 'myreviews') {
+    fetchMyReviews()
+  }
+}
+
+// 我的评价
+const myReviews = ref([])
+async function fetchMyReviews() {
+  try {
+    const res = await reviewApi.getMyReviews({ page: 1, size: 20 })
+    const data = res?.data
+    myReviews.value = Array.isArray(data) ? data : (data?.records || [])
+  } catch {
+    myReviews.value = []
+  }
+}
+
+// 获取浏览足迹
+async function fetchFootprints() {
+  try {
+    const res = await footprintApi.getList({ page: 1, size: 20 })
+    const data = res?.data
+    footprints.value = Array.isArray(data) ? data : (data?.records || [])
+  } catch {
+    footprints.value = []
   }
 }
 
@@ -375,6 +490,7 @@ function initProfileForm() {
   profileForm.gender = GENDER_TINTY_TO_TEXT[Number(user.gender)] || 'other'
   // 生日可能被序列化成 ISO 字符串，只取日期部分
   profileForm.birthday = user.birthday ? String(user.birthday).slice(0, 10) : ''
+  profileForm.avatar = user.avatar || ''
 }
 
 // 保存个人资料
@@ -391,6 +507,7 @@ async function handleSaveProfile() {
       phone: profileForm.phone,
       gender: profileForm.gender,
       birthday: profileForm.birthday || null,
+      avatar: profileForm.avatar || '',
     })
     // 用后端回传的最新资料回填表单（性别数字转文字、生日截断等都在 initProfileForm 里统一处理）
     initProfileForm()
@@ -438,7 +555,15 @@ async function fetchAddressList() {
   try {
     const res = await addressApi.getList()
     const data = res.data || res
-    addressList.value = Array.isArray(data) ? data : data.records || data.list || []
+    const rawList = Array.isArray(data) ? data : data.records || data.list || []
+    // 后端返回的是 snake_case（receiver_name / receiver_phone / is_default），
+    // 这里统一成前端用的驼峰字段，否则编辑时表单会空白、默认地址也会判断错
+    addressList.value = rawList.map((addr) => ({
+      ...addr,
+      receiverName: addr.receiverName || addr.receiver_name || '',
+      receiverPhone: addr.receiverPhone || addr.receiver_phone || '',
+      isDefault: !!(addr.isDefault || addr.is_default),
+    }))
   } catch {
     addressList.value = []
   }
@@ -447,11 +572,11 @@ async function fetchAddressList() {
 // 编辑地址
 function editAddress(addr) {
   editingAddress.value = addr
-  addressForm.receiverName = addr.receiverName || ''
-  addressForm.receiverPhone = addr.receiverPhone || ''
+  addressForm.receiverName = addr.receiverName || addr.receiver_name || ''
+  addressForm.receiverPhone = addr.receiverPhone || addr.receiver_phone || ''
   addressForm.region = [addr.province, addr.city, addr.district].filter(Boolean).join('/')
   addressForm.detail = addr.detail || ''
-  addressForm.isDefault = !!addr.isDefault
+  addressForm.isDefault = !!(addr.isDefault || addr.is_default)
   showAddAddress.value = true
 }
 
@@ -522,7 +647,7 @@ async function fetchFavorites() {
     const res = await favoriteApi.getList({ page: 1, size: 20 })
     const data = res.data || res
     favorites.value = data.records || data.list || (Array.isArray(data) ? data : [])
-    favoriteCount.value = favorites.value.length
+    favoriteCount.value = data.total !== undefined ? data.total : favorites.value.length
   } catch {
     favorites.value = []
   }
@@ -884,6 +1009,43 @@ onMounted(() => {
   color: var(--color-text-placeholder);
   margin-top: 2px;
 }
+
+.avatar-upload-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.avatar-tip {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+
+/* 我的评价 */
+.my-review-list {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.my-review-item {
+  background: var(--color-bg-card);
+  border-radius: var(--radius-base);
+  padding: 12px 14px;
+}
+
+.mr-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.mr-product { font-size: 14px; font-weight: 600; color: var(--color-text-primary); }
+.mr-star { margin: 4px 0; }
+.mr-content { font-size: 14px; color: var(--color-text-regular); line-height: 1.7; }
+.mr-reject { font-size: 12px; color: var(--color-danger); margin-top: 4px; }
+.mr-time { font-size: 12px; color: var(--color-text-secondary); margin-top: 4px; }
 
 @media (max-width: 768px) {
   .profile-layout {

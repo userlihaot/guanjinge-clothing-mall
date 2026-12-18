@@ -9,10 +9,21 @@
     <template v-else-if="product">
       <!-- ==================== 左上图 + 右信息区 ==================== -->
       <div class="detail-top">
-        <!-- 左侧图片：只展示封面图 -->
+        <!-- 左侧图片：封面图 + 商品图片表中的其他主图，支持缩略图切换 -->
         <div class="gallery-section">
           <div class="main-image">
-            <img :src="product.cover_image" :alt="product.name" />
+            <img :src="currentImage" :alt="product.name" />
+          </div>
+          <div class="thumb-list" v-if="imageList.length > 1">
+            <div
+              v-for="(img, i) in imageList"
+              :key="i"
+              class="thumb-item"
+              :class="{ active: currentImage === img }"
+              @click="currentImage = img"
+            >
+              <img :src="img" :alt="`${product.name} 图${i + 1}`" />
+            </div>
           </div>
         </div>
 
@@ -31,10 +42,10 @@
           <!-- 价格区域 -->
           <div class="price-section">
             <span class="price-current">
-              <span class="symbol">&yen;</span>{{ product.promotion_price || product.price }}
+              <span class="symbol">&yen;</span>{{ displayPrice }}
             </span>
-            <span class="price-original" v-if="product.promotion_price">
-              &yen;{{ product.price }}
+            <span class="price-original" v-if="displayOriginalPrice">
+              &yen;{{ displayOriginalPrice }}
             </span>
           </div>
 
@@ -43,10 +54,28 @@
             <span class="promo-badge">{{ product.promotionTag }}</span>
           </div>
 
+          <!-- 规格选择（尺码-颜色） -->
+          <div class="spec-section" v-if="skuList.length > 0">
+            <label class="sku-label">规格：</label>
+            <div class="spec-options">
+              <el-button
+                v-for="s in skuList"
+                :key="s.id"
+                size="small"
+                :type="selectedSkuId === s.id ? 'primary' : 'default'"
+                :disabled="Number(s.stock) <= 0"
+                plain
+                @click="selectSku(s)"
+              >
+                {{ s.sku_name }}<span v-if="Number(s.stock) <= 0" class="spec-soldout">（缺货）</span>
+              </el-button>
+            </div>
+          </div>
+
           <!-- 库存提示 -->
           <div class="stock-info">
-            <span v-if="product.stock > 10" class="stock-in">有货（库存 {{ product.stock }} 件）</span>
-            <span v-else-if="product.stock > 0" class="stock-low">仅剩 {{ product.stock }} 件</span>
+            <span v-if="availableStock > 10" class="stock-in">有货（库存 {{ availableStock }} 件）</span>
+            <span v-else-if="availableStock > 0" class="stock-low">仅剩 {{ availableStock }} 件</span>
             <span v-else class="stock-out">暂时缺货</span>
           </div>
 
@@ -56,11 +85,11 @@
             <el-input-number
               v-model="quantity"
               :min="1"
-              :max="Math.min(product.stock || 99, 99)"
-              :disabled="!product.stock"
+              :max="Math.min(availableStock || 99, 99)"
+              :disabled="!availableStock"
               size="default"
             />
-            <span class="quantity-tip">（库存 {{ product.stock || 0 }} 件）</span>
+            <span class="quantity-tip">（库存 {{ availableStock }} 件）</span>
           </div>
 
           <!-- 操作按钮 -->
@@ -68,7 +97,7 @@
             <el-button
               type="primary"
               size="large"
-              :disabled="!product.stock"
+              :disabled="!availableStock"
               @click="handleAddToCart"
             >
               <el-icon><ShoppingCart /></el-icon>加入购物车
@@ -76,7 +105,7 @@
             <el-button
               type="danger"
               size="large"
-              :disabled="!product.stock"
+              :disabled="!availableStock"
               @click="handleBuyNow"
             >
               立即购买
@@ -102,6 +131,14 @@
               <div v-if="product.description" v-html="product.description" class="detail-html"></div>
               <div v-else class="detail-empty">
                 <el-empty description="暂无详细描述" />
+              </div>
+              <div v-if="detailImages.length" class="detail-images">
+                <img
+                  v-for="(img, i) in detailImages"
+                  :key="i"
+                  :src="img"
+                  :alt="`${product.name} 详情图${i + 1}`"
+                />
               </div>
             </div>
           </el-tab-pane>
@@ -132,9 +169,9 @@
                     <span class="review-time">{{ review.create_time || '' }}</span>
                   </div>
                   <div class="review-content">{{ review.content }}</div>
-                  <div class="review-images" v-if="review.images && review.images.length">
+                  <div class="review-images" v-if="splitImages(review.images).length">
                     <img
-                      v-for="(img, idx) in review.images"
+                      v-for="(img, idx) in splitImages(review.images)"
                       :key="idx"
                       :src="img"
                       class="review-img"
@@ -145,6 +182,22 @@
                   <div class="review-reply" v-if="review.seller_reply || review.reply">
                     <span class="reply-label">商家回复：</span>
                     <span>{{ review.seller_reply || review.reply }}</span>
+                  </div>
+                  <!-- 追评 -->
+                  <div class="review-appends" v-if="review.appends && review.appends.length">
+                    <div v-for="(ap, ai) in review.appends" :key="ai" class="review-append">
+                      <span class="append-label">追评：</span>
+                      <span>{{ ap.content }}</span>
+                      <div class="review-images" v-if="splitImages(ap.images).length">
+                        <img
+                          v-for="(img, idx) in splitImages(ap.images)"
+                          :key="idx"
+                          :src="img"
+                          class="review-img"
+                          @click="previewImage(img)"
+                        />
+                      </div>
+                    </div>
                   </div>
                 </div>
 
@@ -180,7 +233,7 @@
 </template>
 
 <script setup>
-import { ref, watch, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { ShoppingCart, Star, StarFilled } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
@@ -200,6 +253,45 @@ const loading = ref(true)       // 加载状态
 const quantity = ref(1)         // 购买数量
 const isFavorited = ref(false)  // 是否已收藏
 
+// ========== 图片与规格 ==========
+const currentImage = ref('')      // 当前大图
+const selectedSkuId = ref(null)   // 选中的规格 id
+
+// 图片列表：商品图片表（主图）为主，没有时退回封面图
+const imageList = computed(() => {
+  const arr = product.value?.imageList
+  if (Array.isArray(arr) && arr.length) return arr
+  return product.value?.cover_image ? [product.value.cover_image] : []
+})
+
+// 规格列表
+const skuList = computed(() => (Array.isArray(product.value?.skuList) ? product.value.skuList : []))
+// 详情图（product_image 中 type=2 的图片）
+const detailImages = computed(() => (Array.isArray(product.value?.detailImages) ? product.value.detailImages : []))
+const selectedSku = computed(() => skuList.value.find((s) => s.id === selectedSkuId.value) || null)
+
+// 当前可用库存：选了规格看规格库存，没选看商品总库存
+const availableStock = computed(() => {
+  if (selectedSku.value) return Number(selectedSku.value.stock) || 0
+  return Number(product.value?.stock) || 0
+})
+
+// 展示价格：选了规格用规格价，否则用商品促销价/原价
+const displayPrice = computed(() => {
+  if (selectedSku.value) return selectedSku.value.price
+  return product.value?.promotion_price || product.value?.price
+})
+const displayOriginalPrice = computed(() => {
+  if (selectedSku.value) return ''
+  return product.value?.promotion_price ? product.value.price : ''
+})
+
+// 选择/取消规格
+function selectSku(s) {
+  if (Number(s.stock) <= 0) return
+  selectedSkuId.value = selectedSkuId.value === s.id ? null : s.id
+}
+
 // ========== 评价数据 ==========
 const activeTab = ref('detail')
 const reviews = ref([])        // 评价列表
@@ -214,6 +306,9 @@ async function fetchProductDetail() {
     const res = await productApi.getDetail(id)
     const data = res.data || res
     product.value = data
+    // 切换商品时重置规格选择与当前图片
+    selectedSkuId.value = null
+    currentImage.value = data?.cover_image || (Array.isArray(data?.imageList) ? data.imageList[0] : '') || ''
 
     if (product.value && isLoggedIn()) {
       checkFavorite()
@@ -270,8 +365,16 @@ async function handleAddToCart() {
     return
   }
   if (!product.value) return
+  if (skuList.value.length > 0 && !selectedSkuId.value) {
+    ElMessage.warning('请先选择规格')
+    return
+  }
   try {
-    await cartStore.addToCart({ productId: product.value.id, quantity: quantity.value })
+    await cartStore.addToCart({
+      productId: product.value.id,
+      skuId: selectedSkuId.value || undefined,
+      quantity: quantity.value,
+    })
     ElMessage.success('已添加到购物车')
   } catch (error) { console.error(error) }
 }
@@ -285,8 +388,16 @@ async function handleBuyNow() {
     return
   }
   if (!product.value) return
+  if (skuList.value.length > 0 && !selectedSkuId.value) {
+    ElMessage.warning('请先选择规格')
+    return
+  }
   try {
-    await cartStore.addToCart({ productId: product.value.id, quantity: quantity.value })
+    await cartStore.addToCart({
+      productId: product.value.id,
+      skuId: selectedSkuId.value || undefined,
+      quantity: quantity.value,
+    })
     router.push('/cart')
   } catch (error) {
     console.error('立即购买失败:', error)
@@ -318,6 +429,12 @@ async function handleToggleFavorite() {
 }
 
 // ========== 预览图片 ==========
+// 评价图片在后端是逗号分隔的字符串，这里统一拆成数组
+function splitImages(v) {
+  if (!v) return []
+  return String(v).split(',').map((s) => s.trim()).filter(Boolean)
+}
+
 function previewImage(imgUrl) {
   // 简单的图片预览，使用浏览器新窗口打开
   window.open(imgUrl, '_blank')
@@ -684,5 +801,87 @@ onMounted(() => {
   .action-buttons {
     flex-wrap: wrap;
   }
+}
+
+/* ----- 缩略图切换 ----- */
+.thumb-list {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+  flex-wrap: wrap;
+}
+
+.thumb-item {
+  width: 62px;
+  height: 62px;
+  border-radius: var(--radius-small);
+  overflow: hidden;
+  border: 2px solid transparent;
+  cursor: pointer;
+  background: #FDF5ED;
+  transition: border-color 0.2s;
+}
+
+.thumb-item.active {
+  border-color: var(--color-primary);
+}
+
+.thumb-item img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+/* ----- 规格选择 ----- */
+.spec-section {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 14px 0;
+  flex-wrap: wrap;
+}
+
+.spec-options {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  flex: 1;
+}
+
+.spec-soldout {
+  font-size: 11px;
+  color: var(--color-text-placeholder);
+}
+
+/* ----- 详情图 ----- */
+.detail-images {
+  margin-top: 16px;
+}
+
+.detail-images img {
+  display: block;
+  width: 100%;
+  margin-top: 10px;
+  border-radius: var(--radius-base);
+}
+
+/* ----- 追评 ----- */
+.review-appends {
+  margin-top: 8px;
+  padding: 8px 12px;
+  background: var(--color-bg-primary);
+  border-radius: var(--radius-small);
+}
+
+.review-append {
+  font-size: 13px;
+  color: var(--color-text-regular);
+  line-height: 1.7;
+}
+
+.append-label {
+  color: var(--color-primary);
+  font-weight: 600;
 }
 </style>
