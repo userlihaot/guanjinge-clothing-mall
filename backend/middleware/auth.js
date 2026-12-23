@@ -28,7 +28,8 @@ module.exports = async function (req, res, next) {
         // 每次鉴权都确认账号仍存在且未被禁用：
         // 否则被禁用的用户拿着未过期的 token 仍能继续下单、评价（禁用只在下一次登录才生效）。
         // 管理员与普通用户是两张表，按 token 里的 role 区分。
-        const table = decoded.role === 'admin' ? 'admin' : 'user';
+        // SQL Server 里 user 是保留字，表名必须用 [user] 括起来
+        const table = decoded.role === 'admin' ? 'admin' : '[user]';
         const [rows] = await pool.query(
             `SELECT status FROM ${table} WHERE id = ? AND deleted = 0`,
             [decoded.userId]

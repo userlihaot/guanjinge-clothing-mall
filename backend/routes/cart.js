@@ -56,7 +56,7 @@ router.post('/add', async (req, res) => {
         );
         if (exist.length > 0) {
             // 已有则增加数量
-            await pool.query('UPDATE cart SET quantity = quantity + ?, update_time = NOW() WHERE id = ?',
+            await pool.query('UPDATE cart SET quantity = quantity + ?, update_time = GETDATE() WHERE id = ?',
                 [quantity, exist[0].id]);
         } else {
             await pool.query(
@@ -78,7 +78,7 @@ router.put('/quantity', async (req, res) => {
         if (quantity < 1) {
             return res.json({ code: 400, message: '数量不能小于1', data: null });
         }
-        await pool.query('UPDATE cart SET quantity = ?, update_time = NOW() WHERE id = ? AND user_id = ?',
+        await pool.query('UPDATE cart SET quantity = ?, update_time = GETDATE() WHERE id = ? AND user_id = ?',
             [quantity, cartId, req.user.userId]);
         res.json({ code: 200, message: '修改成功', data: null });
     } catch (err) {
@@ -94,7 +94,7 @@ router.put('/update', async (req, res) => {
         if (!cartId || quantity < 1) {
             return res.json({ code: 400, message: '参数错误', data: null });
         }
-        await pool.query('UPDATE cart SET quantity = ?, update_time = NOW() WHERE id = ? AND user_id = ?',
+        await pool.query('UPDATE cart SET quantity = ?, update_time = GETDATE() WHERE id = ? AND user_id = ?',
             [quantity, cartId, req.user.userId]);
         res.json({ code: 200, message: '修改成功', data: null });
     } catch (err) {
@@ -107,7 +107,7 @@ router.put('/update', async (req, res) => {
 router.put('/selected', async (req, res) => {
     try {
         const { cartId, selected } = req.body;
-        await pool.query('UPDATE cart SET selected = ?, update_time = NOW() WHERE id = ? AND user_id = ?',
+        await pool.query('UPDATE cart SET selected = ?, update_time = GETDATE() WHERE id = ? AND user_id = ?',
             [selected ? 1 : 0, cartId, req.user.userId]);
         res.json({ code: 200, message: '操作成功', data: null });
     } catch (err) {

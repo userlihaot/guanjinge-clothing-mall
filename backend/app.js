@@ -1,6 +1,6 @@
 /**
  * 观锦阁古装服饰商城 - 后端服务入口
- * 技术栈: Node.js + Express + MySQL + JWT
+ * 技术栈: Node.js + Express + SQL Server + JWT
  * 端口: 8090
  */
 const express = require('express');
@@ -74,6 +74,6 @@ app.listen(PORT, () => {
     console.log(`========================================`);
     console.log(`  观锦阁后端服务启动成功!`);
     console.log(`  地址: http://localhost:${PORT}`);
-    console.log(`  数据库: MySQL 8.0 (guanjinge)`);
+    console.log(`  数据库: SQL Server (guanjinge)`);
     console.log(`========================================`);
 });

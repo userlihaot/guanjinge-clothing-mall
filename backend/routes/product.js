@@ -59,8 +59,8 @@ router.get('/list', async (req, res) => {
         }
         // 分页
         const offset = (parseInt(page) - 1) * parseInt(size);
-        sql += ' LIMIT ? OFFSET ?';
-        params.push(parseInt(size), offset);
+        sql += ' OFFSET ? ROWS FETCH NEXT ? ROWS ONLY';
+        params.push(offset, parseInt(size));
 
         const [rows] = await pool.query(sql, params);
         const [countResult] = await pool.query(countSql, countParams);
@@ -80,7 +80,7 @@ router.get('/list', async (req, res) => {
 router.get('/hot', async (req, res) => {
     try {
         const [rows] = await pool.query(
-            'SELECT * FROM product WHERE deleted = 0 AND status = 1 AND is_hot = 1 ORDER BY sales_count DESC LIMIT 8'
+            'SELECT * FROM product WHERE deleted = 0 AND status = 1 AND is_hot = 1 ORDER BY sales_count DESC OFFSET 0 ROWS FETCH NEXT 8 ROWS ONLY'
         );
         res.json({ code: 200, message: 'success', data: rows });
     } catch (err) {
@@ -93,7 +93,7 @@ router.get('/hot', async (req, res) => {
 router.get('/new', async (req, res) => {
     try {
         const [rows] = await pool.query(
-            'SELECT * FROM product WHERE deleted = 0 AND status = 1 AND is_new = 1 ORDER BY create_time DESC LIMIT 8'
+            'SELECT * FROM product WHERE deleted = 0 AND status = 1 AND is_new = 1 ORDER BY create_time DESC OFFSET 0 ROWS FETCH NEXT 8 ROWS ONLY'
         );
         res.json({ code: 200, message: 'success', data: rows });
     } catch (err) {
@@ -121,8 +121,8 @@ router.get('/search', async (req, res) => {
         }
 
         const [rows] = await pool.query(
-            `SELECT * FROM product WHERE deleted = 0 AND status = 1 AND (name LIKE ? OR keyword LIKE ? OR subtitle LIKE ? OR description LIKE ?) ${orderSql} LIMIT ? OFFSET ?`,
-            [`%${keyword}%`, `%${keyword}%`, `%${keyword}%`, `%${keyword}%`, parseInt(size), offset]
+            `SELECT * FROM product WHERE deleted = 0 AND status = 1 AND (name LIKE ? OR keyword LIKE ? OR subtitle LIKE ? OR description LIKE ?) ${orderSql} OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`,
+            [`%${keyword}%`, `%${keyword}%`, `%${keyword}%`, `%${keyword}%`, offset, parseInt(size)]
         );
         const [countResult] = await pool.query(
             'SELECT COUNT(*) AS total FROM product WHERE deleted = 0 AND status = 1 AND (name LIKE ? OR keyword LIKE ? OR subtitle LIKE ? OR description LIKE ?)',
@@ -178,7 +178,7 @@ router.get('/:id', async (req, res) => {
         product.skuList = skus;
         // 平均评分和评价数
         const [reviewStats] = await pool.query(
-            'SELECT AVG(star) AS avgStar, COUNT(*) AS reviewCount FROM review WHERE product_id = ? AND deleted = 0 AND is_audited = 1',
+            'SELECT AVG(CAST(star AS FLOAT)) AS avgStar, COUNT(*) AS reviewCount FROM review WHERE product_id = ? AND deleted = 0 AND is_audited = 1',
             [id]
         );
         product.avgStar = reviewStats[0].avgStar ? Math.round(reviewStats[0].avgStar * 10) / 10 : 0;
@@ -191,7 +191,11 @@ router.get('/:id', async (req, res) => {
                 const token = req.headers['authorization'].split(' ')[1];
                 const decoded = jwtUtil.verifyToken(token);
                 await pool.query(
-                    'INSERT INTO footprint (user_id, product_id) VALUES (?, ?) ON DUPLICATE KEY UPDATE create_time = NOW()',
+                    `MERGE footprint WITH (HOLDLOCK) AS t
+                     USING (SELECT ? AS user_id, ? AS product_id) AS s
+                     ON t.user_id = s.user_id AND t.product_id = s.product_id
+                     WHEN MATCHED THEN UPDATE SET create_time = GETDATE()
+                     WHEN NOT MATCHED THEN INSERT (user_id, product_id) VALUES (s.user_id, s.product_id);`,
                     [decoded.userId, id]
                 );
             } catch (e) { /* 忽略token解析错误 */ }

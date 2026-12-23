@@ -46,8 +46,8 @@ router.get('/list', async (req, res) => {
         const { page = 1, size = 10 } = req.query;
         const offset = (parseInt(page) - 1) * parseInt(size);
         const [rows] = await pool.query(
-            'SELECT * FROM refund WHERE user_id = ? AND deleted = 0 ORDER BY create_time DESC LIMIT ? OFFSET ?',
-            [req.user.userId, parseInt(size), offset]
+            'SELECT * FROM refund WHERE user_id = ? AND deleted = 0 ORDER BY create_time DESC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY',
+            [req.user.userId, offset, parseInt(size)]
         );
         const [countResult] = await pool.query('SELECT COUNT(*) AS total FROM refund WHERE user_id = ? AND deleted = 0', [req.user.userId]);
         res.json({

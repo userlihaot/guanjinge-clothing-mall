@@ -15,7 +15,7 @@ async function rollbackOrderStock(db, orderNo) {
         } else {
             await db.query('UPDATE product SET stock = stock + ? WHERE id = ?', [item.quantity, item.product_id]);
         }
-        await db.query('UPDATE product SET sales_count = GREATEST(sales_count - ?, 0) WHERE id = ?', [item.quantity, item.product_id]);
+        await db.query('UPDATE product SET sales_count = CASE WHEN sales_count > ? THEN sales_count - ? ELSE 0 END WHERE id = ?', [item.quantity, item.quantity, item.product_id]);
     }
     // 优惠券退回：下单时把 user_coupon 标记为已使用(2) 并写入 order_no，取消后恢复为未使用
     await db.query(
@@ -30,7 +30,7 @@ async function rollbackOrderStock(db, orderNo) {
  */
 async function cancelUnpaidOrder(db, orderNo, reason) {
     const [r] = await db.query(
-        "UPDATE order_master SET status = 4, cancel_time = NOW(), cancel_reason = ? WHERE order_no = ? AND status = 0 AND deleted = 0",
+        "UPDATE order_master SET status = 4, cancel_time = GETDATE(), cancel_reason = ? WHERE order_no = ? AND status = 0 AND deleted = 0",
         [reason || '用户取消', orderNo]
     );
     if (r.affectedRows > 0) {
@@ -45,7 +45,7 @@ async function cancelUnpaidOrder(db, orderNo, reason) {
  */
 async function cancelExpiredOrdersForUser(db, userId) {
     const [rows] = await db.query(
-        "SELECT order_no FROM order_master WHERE user_id = ? AND status = 0 AND deleted = 0 AND pay_deadline IS NOT NULL AND pay_deadline < NOW()",
+        "SELECT order_no FROM order_master WHERE user_id = ? AND status = 0 AND deleted = 0 AND pay_deadline IS NOT NULL AND pay_deadline < GETDATE()",
         [userId]
     );
     for (const r of rows) {

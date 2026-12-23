@@ -18,7 +18,7 @@ router.post('/login', async (req, res) => {
         const admin = admins[0];
         if (admin.status === 0) return res.json({ code: 400, message: '账号已被禁用', data: null });
         if (admin.password !== md5(password)) return res.json({ code: 400, message: '密码错误', data: null });
-        await pool.query('UPDATE admin SET last_login_time = NOW() WHERE id = ?', [admin.id]);
+        await pool.query('UPDATE admin SET last_login_time = GETDATE() WHERE id = ?', [admin.id]);
         const token = jwtUtil.generateToken(admin.id, 'admin');
         res.json({ code: 200, message: '登录成功', data: { token, userId: admin.id, nickname: admin.nickname, role: admin.role } });
     } catch (err) { res.json({ code: 500, message: '登录失败', data: null }); }
@@ -27,14 +27,14 @@ router.post('/login', async (req, res) => {
 // ==================== 数据统计 ====================
 router.get('/dashboard', auth, adminAuth, async (req, res) => {
     try {
-        const [[todayOrders]] = await pool.query("SELECT COUNT(*) AS count FROM order_master WHERE DATE(create_time) = CURDATE() AND deleted = 0");
-        const [[todaySales]] = await pool.query("SELECT COALESCE(SUM(real_amount),0) AS amount FROM order_master WHERE DATE(create_time)=CURDATE() AND status IN (1,2,3,7) AND deleted=0");
-        const [[totalUsers]] = await pool.query('SELECT COUNT(*) AS count FROM user WHERE deleted=0');
+        const [[todayOrders]] = await pool.query("SELECT COUNT(*) AS count FROM order_master WHERE CAST(create_time AS date) = CAST(GETDATE() AS date) AND deleted = 0");
+        const [[todaySales]] = await pool.query("SELECT COALESCE(SUM(real_amount),0) AS amount FROM order_master WHERE CAST(create_time AS date) = CAST(GETDATE() AS date) AND status IN (1,2,3,7) AND deleted=0");
+        const [[totalUsers]] = await pool.query('SELECT COUNT(*) AS count FROM [user] WHERE deleted=0');
         const [[activeProducts]] = await pool.query('SELECT COUNT(*) AS count FROM product WHERE status=1 AND deleted=0');
-        const [salesTrend] = await pool.query("SELECT DATE(create_time) AS date, COALESCE(SUM(real_amount),0) AS amount FROM order_master WHERE create_time>=DATE_SUB(CURDATE(),INTERVAL 6 DAY) AND status IN (1,2,3,7) AND deleted=0 GROUP BY DATE(create_time) ORDER BY date");
+        const [salesTrend] = await pool.query("SELECT CONVERT(char(10), create_time, 23) AS [date], COALESCE(SUM(real_amount),0) AS amount FROM order_master WHERE create_time >= DATEADD(day, -6, CAST(GETDATE() AS date)) AND status IN (1,2,3,7) AND deleted=0 GROUP BY CONVERT(char(10), create_time, 23) ORDER BY [date]");
         const [orderStatus] = await pool.query("SELECT status, COUNT(*) AS count FROM order_master WHERE deleted=0 GROUP BY status");
         const [categorySales] = await pool.query("SELECT c.name, COALESCE(SUM(oi.quantity),0) AS count FROM order_item oi JOIN product p ON oi.product_id=p.id JOIN category c ON p.category_id=c.id JOIN order_master o ON oi.order_no=o.order_no WHERE o.status IN (1,2,3,7) AND o.deleted=0 GROUP BY c.name");
-        const [recentOrders] = await pool.query('SELECT * FROM order_master WHERE deleted=0 ORDER BY create_time DESC LIMIT 10');
+        const [recentOrders] = await pool.query('SELECT * FROM order_master WHERE deleted=0 ORDER BY create_time DESC OFFSET 0 ROWS FETCH NEXT 10 ROWS ONLY');
         for (const order of recentOrders) {
             const [items] = await pool.query('SELECT * FROM order_item WHERE order_no=?', [order.order_no]);
             order.itemList = items;
@@ -59,7 +59,7 @@ router.get('/products', auth, adminAuth, async (req, res) => {
         if(maxPrice!==undefined&&maxPrice!==''){ where+=' AND COALESCE(p.promotion_price, p.price) <= ?'; p.push(parseFloat(maxPrice)); }
         const [[{total}]] = await pool.query(`SELECT COUNT(*) AS total FROM product p ${where}`, p);
         const offset = (parseInt(page)-1)*parseInt(size);
-        const [rows] = await pool.query(`SELECT p.*, c.name AS category_name FROM product p LEFT JOIN category c ON p.category_id=c.id ${where} ORDER BY p.create_time DESC LIMIT ? OFFSET ?`, [...p, parseInt(size), offset]);
+        const [rows] = await pool.query(`SELECT p.*, c.name AS category_name FROM product p LEFT JOIN category c ON p.category_id=c.id ${where} ORDER BY p.create_time DESC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`, [...p, offset, parseInt(size)]);
         res.json({ code:200, message:'success', data:{ total, page:parseInt(page), size:parseInt(size), records:rows } });
     } catch (err) { console.error(err); res.json({ code:500, message:'获取失败', data:null }); }
 });
@@ -199,8 +199,8 @@ router.get('/orders', auth, adminAuth, async (req, res) => {
         const offset = (parseInt(page)-1)*parseInt(size);
         // 带上下单用户；商品件数由明细汇总
         const [rows] = await pool.query(
-            `SELECT o.*, u.username, u.nickname FROM order_master o LEFT JOIN user u ON o.user_id = u.id ${where} ORDER BY o.create_time DESC LIMIT ? OFFSET ?`,
-            [...p, parseInt(size), offset]
+            `SELECT o.*, u.username, u.nickname FROM order_master o LEFT JOIN [user] u ON o.user_id = u.id ${where} ORDER BY o.create_time DESC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`,
+            [...p, offset, parseInt(size)]
         );
         for (const order of rows) {
             const [items] = await pool.query('SELECT * FROM order_item WHERE order_no=?', [order.order_no]);
@@ -279,11 +279,11 @@ router.get('/users', auth, adminAuth, async (req, res) => {
         let where='WHERE deleted=0', p=[];
         if(keyword){ where+=' AND (username LIKE ? OR nickname LIKE ? OR phone LIKE ?)'; p.push(`%${keyword}%`,`%${keyword}%`,`%${keyword}%`); }
         if(status !== undefined && status !== ''){ where+=' AND status=?'; p.push(parseInt(status)); }
-        if(startDate){ where+=' AND create_time >= ?'; p.push(`${startDate} 00:00:00`); }
-        if(endDate){ where+=' AND create_time <= ?'; p.push(`${endDate} 23:59:59`); }
-        const [[{total}]] = await pool.query(`SELECT COUNT(*) AS total FROM user ${where}`, p);
+        if(startDate){ where+=' AND create_time >= CONVERT(datetime2, ?, 126)'; p.push(`${startDate}T00:00:00`); }
+        if(endDate){ where+=' AND create_time <= CONVERT(datetime2, ?, 126)'; p.push(`${endDate}T23:59:59`); }
+        const [[{total}]] = await pool.query(`SELECT COUNT(*) AS total FROM [user] ${where}`, p);
         const offset = (parseInt(page)-1)*parseInt(size);
-        const [rows] = await pool.query(`SELECT id,username,phone,email,nickname,avatar,gender,status,create_time,last_login_time FROM user ${where} ORDER BY create_time DESC LIMIT ? OFFSET ?`, [...p, parseInt(size), offset]);
+        const [rows] = await pool.query(`SELECT id,username,phone,email,nickname,avatar,gender,status,create_time,last_login_time FROM [user] ${where} ORDER BY create_time DESC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`, [...p, offset, parseInt(size)]);
         res.json({ code:200, message:'success', data:{ total, page:parseInt(page), size:parseInt(size), records:rows } });
     } catch (err) { res.json({ code:500, message:'获取失败', data:null }); }
 });
@@ -296,10 +296,10 @@ router.put('/users/:id/status', auth, adminAuth, async (req, res) => {
         const raw = req.body ? req.body.status : undefined;
         const target = Number(raw);
         if (raw !== undefined && raw !== null && raw !== '' && (target === 0 || target === 1)) {
-            await pool.query('UPDATE user SET status=? WHERE id=? AND deleted=0', [target, req.params.id]);
+            await pool.query('UPDATE [user] SET status=? WHERE id=? AND deleted=0', [target, req.params.id]);
         } else {
             // 兼容不传 status 的调用：按当前值取反
-            await pool.query('UPDATE user SET status=CASE WHEN status=1 THEN 0 ELSE 1 END WHERE id=? AND deleted=0', [req.params.id]);
+            await pool.query('UPDATE [user] SET status=CASE WHEN status=1 THEN 0 ELSE 1 END WHERE id=? AND deleted=0', [req.params.id]);
         }
         res.json({ code:200, message:'状态已更新', data:null });
     } catch (err) { res.json({ code:500, message:'操作失败', data:null }); }
@@ -307,7 +307,7 @@ router.put('/users/:id/status', auth, adminAuth, async (req, res) => {
 
 router.get('/users/:id', auth, adminAuth, async (req, res) => {
     try {
-        const [[user]] = await pool.query('SELECT id,username,phone,email,nickname,avatar,gender,status,create_time,last_login_time FROM user WHERE id=?', [req.params.id]);
+        const [[user]] = await pool.query('SELECT id,username,phone,email,nickname,avatar,gender,status,create_time,last_login_time FROM [user] WHERE id=?', [req.params.id]);
         if(!user) return res.json({ code:400, message:'用户不存在', data:null });
         const [[{count:orderCount}]] = await pool.query('SELECT COUNT(*) AS count FROM order_master WHERE user_id=?', [user.id]);
         const [[{amount:totalSpent}]] = await pool.query('SELECT COALESCE(SUM(real_amount),0) AS amount FROM order_master WHERE user_id=? AND status IN (1,2,3,7)', [user.id]);
@@ -323,7 +323,7 @@ router.get('/users/:id', auth, adminAuth, async (req, res) => {
 router.put('/users/:id/reset-password', auth, adminAuth, async (req, res) => {
     try {
         const md5 = require('../utils/md5');
-        const [r] = await pool.query('UPDATE user SET password=? WHERE id=? AND deleted=0', [md5('123456'), req.params.id]);
+        const [r] = await pool.query('UPDATE [user] SET password=? WHERE id=? AND deleted=0', [md5('123456'), req.params.id]);
         if (r.affectedRows === 0) return res.json({ code: 400, message: '用户不存在', data: null });
         res.json({ code: 200, message: '密码已重置为 123456', data: null });
     } catch (err) { res.json({ code: 500, message: '重置失败', data: null }); }
@@ -332,7 +332,7 @@ router.put('/users/:id/reset-password', auth, adminAuth, async (req, res) => {
 // 删除用户（软删除）
 router.delete('/users/:id', auth, adminAuth, async (req, res) => {
     try {
-        const [r] = await pool.query('UPDATE user SET deleted=1 WHERE id=? AND deleted=0', [req.params.id]);
+        const [r] = await pool.query('UPDATE [user] SET deleted=1 WHERE id=? AND deleted=0', [req.params.id]);
         if (r.affectedRows === 0) return res.json({ code: 400, message: '用户不存在或已删除', data: null });
         res.json({ code: 200, message: '删除成功', data: null });
     } catch (err) { res.json({ code: 500, message: '删除失败', data: null }); }
@@ -364,6 +364,13 @@ function validateCoupon(body) {
     return null;
 }
 
+// 前端日期选择器传 'YYYY-MM-DD HH:mm:ss'（编辑回填时可能是 ISO 字符串），
+// 统一成 ISO 8601 的 'YYYY-MM-DDTHH:mm:ss'，SQL Server 用 CONVERT(datetime2, ?, 126) 接收
+function toSqlDateTime(v) {
+    if (!v) return v;
+    return String(v).trim().replace(' ', 'T').slice(0, 19);
+}
+
 router.get('/coupons', auth, adminAuth, async (req, res) => {
     const { status } = req.query;
     let sql = 'SELECT * FROM coupon WHERE deleted=0';
@@ -384,8 +391,8 @@ router.post('/coupons', auth, adminAuth, async (req, res) => {
         const err = validateCoupon(req.body);
         if (err) return res.json({ code: 400, message: err, data: null });
         const { name, type, fullAmount, reduceAmount, totalCount, startTime, endTime, description, perLimit } = req.body;
-        await pool.query('INSERT INTO coupon (name,type,full_amount,reduce_amount,total_count,per_limit,start_time,end_time,description) VALUES (?,?,?,?,?,?,?,?,?)',
-            [name, type, fullAmount, reduceAmount, totalCount, perLimit || 1, startTime, endTime, description]);
+        await pool.query('INSERT INTO coupon (name,type,full_amount,reduce_amount,total_count,per_limit,start_time,end_time,description) VALUES (?,?,?,?,?,?,CONVERT(datetime2, ?, 126),CONVERT(datetime2, ?, 126),?)',
+            [name, type, fullAmount, reduceAmount, totalCount, perLimit || 1, toSqlDateTime(startTime), toSqlDateTime(endTime), description]);
         res.json({ code:200, message:'创建成功', data:null });
     } catch (err) { res.json({ code:500, message:'创建失败', data:null }); }
 });
@@ -401,8 +408,8 @@ router.put('/coupons/:id', auth, adminAuth, async (req, res) => {
         const err = validateCoupon(body);
         if (err) return res.json({ code: 400, message: err, data: null });
         const { name, type, fullAmount, reduceAmount, totalCount, startTime, endTime, status, description, perLimit } = body;
-        await pool.query('UPDATE coupon SET name=?,type=?,full_amount=?,reduce_amount=?,total_count=?,per_limit=?,start_time=?,end_time=?,status=?,description=? WHERE id=?',
-            [name, type, fullAmount, reduceAmount, totalCount, perLimit || 1, startTime, endTime, status === undefined ? 1 : status, description, req.params.id]);
+        await pool.query('UPDATE coupon SET name=?,type=?,full_amount=?,reduce_amount=?,total_count=?,per_limit=?,start_time=CONVERT(datetime2, ?, 126),end_time=CONVERT(datetime2, ?, 126),status=?,description=? WHERE id=?',
+            [name, type, fullAmount, reduceAmount, totalCount, perLimit || 1, toSqlDateTime(startTime), toSqlDateTime(endTime), status === undefined ? 1 : status, description, req.params.id]);
         res.json({ code:200, message:'更新成功', data:null });
     } catch (err) { res.json({ code:500, message:'更新失败', data:null }); }
 });
@@ -450,7 +457,7 @@ router.get('/reviews', auth, adminAuth, async (req, res) => {
         if(keyword){ where+=' AND p.name LIKE ?'; p.push(`%${keyword}%`); }
         const [[{total}]] = await pool.query(`SELECT COUNT(*) AS total FROM review r JOIN product p ON r.product_id=p.id ${where}`, p);
         const offset = (parseInt(page)-1)*parseInt(size);
-        const [rows] = await pool.query(`SELECT r.*, u.nickname, p.name AS product_name FROM review r LEFT JOIN user u ON r.user_id=u.id JOIN product p ON r.product_id=p.id ${where} ORDER BY r.create_time DESC LIMIT ? OFFSET ?`, [...p, parseInt(size), offset]);
+        const [rows] = await pool.query(`SELECT r.*, u.nickname, p.name AS product_name FROM review r LEFT JOIN [user] u ON r.user_id=u.id JOIN product p ON r.product_id=p.id ${where} ORDER BY r.create_time DESC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`, [...p, offset, parseInt(size)]);
         res.json({ code:200, message:'success', data:{ total, page:parseInt(page), size:parseInt(size), records:rows } });
     } catch (err) { console.error(err); res.json({ code:500, message:'获取失败', data:null }); }
 });
@@ -472,7 +479,7 @@ router.put('/reviews/:id/audit', auth, adminAuth, async (req, res) => {
 // 商家回复
 router.put('/reviews/:id/reply', auth, adminAuth, async (req, res) => {
     try {
-        await pool.query('UPDATE review SET seller_reply=?, reply_time=NOW() WHERE id=?', [req.body.reply, req.params.id]);
+        await pool.query('UPDATE review SET seller_reply=?, reply_time=GETDATE() WHERE id=?', [req.body.reply, req.params.id]);
         res.json({ code:200, message:'回复成功', data:null });
     } catch (err) { res.json({ code:500, message:'回复失败', data:null }); }
 });
@@ -498,7 +505,7 @@ router.get('/refunds', auth, adminAuth, async (req, res) => {
         if(status!==undefined&&status!==''){ where+=' AND status=?'; p.push(parseInt(status)); }
         const [[{total}]] = await pool.query(`SELECT COUNT(*) AS total FROM refund ${where}`, p);
         const offset = (parseInt(page)-1)*parseInt(size);
-        const [rows] = await pool.query(`SELECT * FROM refund ${where} ORDER BY create_time DESC LIMIT ? OFFSET ?`, [...p, parseInt(size), offset]);
+        const [rows] = await pool.query(`SELECT * FROM refund ${where} ORDER BY create_time DESC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`, [...p, offset, parseInt(size)]);
         res.json({ code:200, message:'success', data:{ total, page:parseInt(page), size:parseInt(size), records:rows } });
     } catch (err) { res.json({ code:500, message:'获取失败', data:null }); }
 });
@@ -515,10 +522,10 @@ router.put('/refunds/:id/handle', auth, adminAuth, async (req, res) => {
             // 原先这里先写 status=1，紧接着又无条件覆盖成 3，导致 1 永远不可达，
             // 而删除接口的守卫是 status IN (1,2)，于是"已同意"的退款永远删不掉。
             // 现在合并为一次写入，handle_time 与 finish_time 同时记录。
-            await conn.query('UPDATE refund SET status=3, handle_time=NOW(), finish_time=NOW() WHERE id=?', [req.params.id]);
+            await conn.query('UPDATE refund SET status=3, handle_time=GETDATE(), finish_time=GETDATE() WHERE id=?', [req.params.id]);
             await conn.query('UPDATE order_master SET status=6 WHERE order_no=?', [refund.order_no]);
         } else {
-            await conn.query('UPDATE refund SET status=2, refuse_reason=?, handle_time=NOW() WHERE id=?', [refuseReason, req.params.id]);
+            await conn.query('UPDATE refund SET status=2, refuse_reason=?, handle_time=GETDATE() WHERE id=?', [refuseReason, req.params.id]);
             // 拒绝退款：把订单恢复到申请前的状态（待发货/待收货/已完成），不能一律写成已完成
             await restoreOrderStatusAfterRefund(conn, refund.order_no);
         }

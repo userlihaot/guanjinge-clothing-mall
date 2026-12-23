@@ -39,8 +39,8 @@ router.get('/list', async (req, res) => {
         const { page = 1, size = 12 } = req.query;
         const offset = (parseInt(page) - 1) * parseInt(size);
         const [rows] = await pool.query(
-            'SELECT p.*, f.create_time AS favorite_time FROM favorite f JOIN product p ON f.product_id = p.id WHERE f.user_id = ? ORDER BY f.create_time DESC LIMIT ? OFFSET ?',
-            [req.user.userId, parseInt(size), offset]
+            'SELECT p.*, f.create_time AS favorite_time FROM favorite f JOIN product p ON f.product_id = p.id WHERE f.user_id = ? ORDER BY f.create_time DESC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY',
+            [req.user.userId, offset, parseInt(size)]
         );
         const [countResult] = await pool.query('SELECT COUNT(*) AS total FROM favorite WHERE user_id = ?', [req.user.userId]);
         res.json({

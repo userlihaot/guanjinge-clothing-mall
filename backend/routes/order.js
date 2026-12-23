@@ -76,7 +76,7 @@ router.post('/create', async (req, res) => {
         // 4. 优惠券抵扣
         let couponDiscount = 0;
         if (couponId) {
-            const [coupons] = await conn.query('SELECT uc.*, c.type, c.full_amount, c.reduce_amount FROM user_coupon uc JOIN coupon c ON uc.coupon_id = c.id WHERE uc.id = ? AND uc.user_id = ? AND uc.status = 1 AND c.start_time <= NOW() AND c.end_time >= NOW()', [couponId, userId]);
+            const [coupons] = await conn.query('SELECT uc.*, c.type, c.full_amount, c.reduce_amount FROM user_coupon uc JOIN coupon c ON uc.coupon_id = c.id WHERE uc.id = ? AND uc.user_id = ? AND uc.status = 1 AND c.start_time <= GETDATE() AND c.end_time >= GETDATE()', [couponId, userId]);
             if (coupons.length > 0) {
                 const c = coupons[0];
                 if (totalAmount >= parseFloat(c.full_amount)) {
@@ -128,7 +128,7 @@ router.post('/create', async (req, res) => {
 
         // 9. 标记优惠券已使用
         if (couponId && couponDiscount > 0) {
-            await conn.query('UPDATE user_coupon SET status = 2, use_time = NOW(), order_no = ? WHERE id = ?', [orderNo, couponId]);
+            await conn.query('UPDATE user_coupon SET status = 2, use_time = GETDATE(), order_no = ? WHERE id = ?', [orderNo, couponId]);
         }
 
         // 10. 清除已下单的购物车商品
@@ -163,8 +163,8 @@ router.get('/list', async (req, res) => {
         }
         sql += ' ORDER BY create_time DESC';
         const offset = (parseInt(page) - 1) * parseInt(size);
-        sql += ' LIMIT ? OFFSET ?';
-        params.push(parseInt(size), offset);
+        sql += ' OFFSET ? ROWS FETCH NEXT ? ROWS ONLY';
+        params.push(offset, parseInt(size));
 
         const [rows] = await pool.query(sql, params);
         // 获取每个订单的商品明细
@@ -240,7 +240,7 @@ router.put('/cancel/:orderNo', async (req, res) => {
 router.put('/confirm/:orderNo', async (req, res) => {
     try {
         const [result] = await pool.query(
-            'UPDATE order_master SET status = 7, finish_time = NOW() WHERE order_no = ? AND user_id = ? AND status = 2',
+            'UPDATE order_master SET status = 7, finish_time = GETDATE() WHERE order_no = ? AND user_id = ? AND status = 2',
             [req.params.orderNo, req.user.userId]
         );
         if (result.affectedRows === 0) {

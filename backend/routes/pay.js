@@ -37,7 +37,7 @@ router.post('/do-pay', auth, async (req, res) => {
         // 模拟支付成功（生产环境应为异步回调）
         // 这里直接标记支付成功
         await pool.query(
-            'UPDATE order_master SET status = 1, pay_method = ?, pay_no = ?, pay_time = NOW() WHERE order_no = ?',
+            'UPDATE order_master SET status = 1, pay_method = ?, pay_no = ?, pay_time = GETDATE() WHERE order_no = ?',
             [payMethod, payNo, orderNo]
         );
 
@@ -71,7 +71,7 @@ router.post('/callback', async (req, res) => {
         const { orderNo, payNo, status } = req.body;
         if (status === 'success') {
             await pool.query(
-                'UPDATE order_master SET status = 1, pay_no = ?, pay_time = NOW() WHERE order_no = ? AND status = 0',
+                'UPDATE order_master SET status = 1, pay_no = ?, pay_time = GETDATE() WHERE order_no = ? AND status = 0',
                 [payNo, orderNo]
             );
         }

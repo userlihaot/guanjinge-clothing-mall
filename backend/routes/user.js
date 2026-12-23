@@ -16,7 +16,7 @@ router.post('/register', async (req, res) => {
         }
         // 检查用户名和手机号是否已存在
         const [exist] = await pool.query(
-            'SELECT id FROM user WHERE username = ? OR phone = ? AND deleted = 0',
+            'SELECT id FROM [user] WHERE username = ? OR phone = ? AND deleted = 0',
             [username, phone]
         );
         if (exist.length > 0) {
@@ -25,7 +25,7 @@ router.post('/register', async (req, res) => {
         // 验证短信验证码（简化处理）
         // 创建用户
         const [result] = await pool.query(
-            'INSERT INTO user (username, password, phone, nickname) VALUES (?, ?, ?, ?)',
+            'INSERT INTO [user] (username, password, phone, nickname) VALUES (?, ?, ?, ?)',
             [username, md5(password), phone, nickname || username]
         );
         // 注册成功直接生成 JWT，实现"注册即登录"
@@ -57,8 +57,8 @@ router.post('/login/password', async (req, res) => {
         // 判断是手机号还是用户名：11位数字开头为手机号
         const isPhone = /^1\d{10}$/.test(account);
         const sql = isPhone
-            ? 'SELECT id, username, phone, password, nickname, avatar, status FROM user WHERE phone = ? AND deleted = 0'
-            : 'SELECT id, username, phone, password, nickname, avatar, status FROM user WHERE username = ? AND deleted = 0';
+            ? 'SELECT id, username, phone, password, nickname, avatar, status FROM [user] WHERE phone = ? AND deleted = 0'
+            : 'SELECT id, username, phone, password, nickname, avatar, status FROM [user] WHERE username = ? AND deleted = 0';
         const [users] = await pool.query(sql, [account]);
         if (users.length === 0) {
             return res.json({ code: 400, message: '账号不存在', data: null });
@@ -71,7 +71,7 @@ router.post('/login/password', async (req, res) => {
             return res.json({ code: 400, message: '密码错误', data: null });
         }
         // 更新最后登录时间
-        await pool.query('UPDATE user SET last_login_time = NOW() WHERE id = ?', [user.id]);
+        await pool.query('UPDATE [user] SET last_login_time = GETDATE() WHERE id = ?', [user.id]);
         // 生成JWT
         const token = jwtUtil.generateToken(user.id, 'user');
         res.json({
@@ -99,7 +99,7 @@ router.post('/login/sms', async (req, res) => {
         }
         // 校验验证码：必须存在、未过期、未使用（不能随便填 6 位数字就登录）
         const [codes] = await pool.query(
-            "SELECT id FROM sms_code WHERE phone = ? AND code = ? AND type = 'login' AND used = 0 AND expire_time > NOW() ORDER BY create_time DESC LIMIT 1",
+            "SELECT id FROM sms_code WHERE phone = ? AND code = ? AND type = 'login' AND used = 0 AND expire_time > GETDATE() ORDER BY create_time DESC OFFSET 0 ROWS FETCH NEXT 1 ROWS ONLY",
             [phone, String(code)]
         );
         if (codes.length === 0) {
@@ -108,14 +108,14 @@ router.post('/login/sms', async (req, res) => {
         // 标记为已使用，防止重复使用
         await pool.query('UPDATE sms_code SET used = 1 WHERE id = ?', [codes[0].id]);
         let [users] = await pool.query(
-            'SELECT id, username, phone, nickname, avatar, status FROM user WHERE phone = ? AND deleted = 0',
+            'SELECT id, username, phone, nickname, avatar, status FROM [user] WHERE phone = ? AND deleted = 0',
             [phone]
         );
         let user;
         if (users.length === 0) {
             // 手机号未注册则自动注册
             const [result] = await pool.query(
-                'INSERT INTO user (username, password, phone, nickname) VALUES (?, ?, ?, ?)',
+                'INSERT INTO [user] (username, password, phone, nickname) VALUES (?, ?, ?, ?)',
                 [phone, md5('123456'), phone, '用户' + phone.slice(-4)]
             );
             user = { id: result.insertId, nickname: '用户' + phone.slice(-4), avatar: null };
@@ -125,7 +125,7 @@ router.post('/login/sms', async (req, res) => {
                 return res.json({ code: 400, message: '账号已被禁用', data: null });
             }
         }
-        await pool.query('UPDATE user SET last_login_time = NOW() WHERE id = ?', [user.id]);
+        await pool.query('UPDATE [user] SET last_login_time = GETDATE() WHERE id = ?', [user.id]);
         const token = jwtUtil.generateToken(user.id, 'user');
         res.json({
             code: 200,
@@ -147,7 +147,7 @@ router.post('/sms', async (req, res) => {
         }
         // 同一手机号 60 秒内只能获取一次验证码
         const [recent] = await pool.query(
-            'SELECT id FROM sms_code WHERE phone = ? AND create_time > DATE_SUB(NOW(), INTERVAL 60 SECOND) LIMIT 1',
+            'SELECT TOP 1 id FROM sms_code WHERE phone = ? AND create_time > DATEADD(second, -60, GETDATE())',
             [phone]
         );
         if (recent.length > 0) {
@@ -157,7 +157,7 @@ router.post('/sms', async (req, res) => {
         const code = String(Math.floor(100000 + Math.random() * 900000));
         // 存入数据库
         await pool.query(
-            'INSERT INTO sms_code (phone, code, type, expire_time) VALUES (?, ?, ?, DATE_ADD(NOW(), INTERVAL 5 MINUTE))',
+            'INSERT INTO sms_code (phone, code, type, expire_time) VALUES (?, ?, ?, DATEADD(minute, 5, GETDATE()))',
             [phone, code, type || 'login']
         );
         // 模拟发送（生产环境接入真实短信服务商）
@@ -174,9 +174,8 @@ router.get('/profile', auth, async (req, res) => {
     try {
         const [users] = await pool.query(
             // birthday 在 SQL 里就格式化成 YYYY-MM-DD：
-            // mysql2 默认把 DATE 取成 Date 对象，JSON 序列化会变成 UTC 时间，
-            // 东八区下会变成前一天 16:00，前端截取日期就会差一天。
-            "SELECT id, username, phone, nickname, avatar, gender, DATE_FORMAT(birthday, '%Y-%m-%d') AS birthday, email, create_time FROM user WHERE id = ? AND deleted = 0",
+            // 直接取 DATE 列驱动会返回 Date 对象，JSON 序列化带时区换算，前端截取日期会差一天。
+            "SELECT id, username, phone, nickname, avatar, gender, CONVERT(char(10), birthday, 23) AS birthday, email, create_time FROM [user] WHERE id = ? AND deleted = 0",
             [req.user.userId]
         );
         if (users.length === 0) {
@@ -196,10 +195,10 @@ router.put('/profile', auth, async (req, res) => {
         const body = req.body || {};
 
         // 先读当前记录：请求里没带的字段保持原值。
-        // 之前是把 avatar / email 直接按 undefined 绑进 SQL，mysql2 对 undefined 参数会直接抛错，
+        // 之前是把 avatar / email 直接按 undefined 绑进 SQL，驱动对 undefined 参数会直接抛错，
         // 于是无论改什么都会走到 catch，统一返回"修改失败"。
         const [rows] = await pool.query(
-            'SELECT username, nickname, phone, avatar, gender, birthday, email FROM user WHERE id = ? AND deleted = 0',
+            'SELECT username, nickname, phone, avatar, gender, birthday, email FROM [user] WHERE id = ? AND deleted = 0',
             [userId]
         );
         if (rows.length === 0) {
@@ -220,7 +219,7 @@ router.put('/profile', auth, async (req, res) => {
                 return res.json({ code: 400, message: '手机号格式不正确', data: null });
             }
             const [dup] = await pool.query(
-                'SELECT id FROM user WHERE phone = ? AND id <> ? AND deleted = 0',
+                'SELECT id FROM [user] WHERE phone = ? AND id <> ? AND deleted = 0',
                 [phone, userId]
             );
             if (dup.length > 0) {
@@ -257,13 +256,13 @@ router.put('/profile', auth, async (req, res) => {
         const email = body.email === undefined ? cur.email : (body.email || null);
 
         await pool.query(
-            'UPDATE user SET nickname = ?, phone = ?, avatar = ?, gender = ?, birthday = ?, email = ? WHERE id = ?',
+            'UPDATE [user] SET nickname = ?, phone = ?, avatar = ?, gender = ?, birthday = CONVERT(date, ?, 23), email = ? WHERE id = ?',
             [nickname, phone, avatar, gender, birthday, email, userId]
         );
 
         // 回传最新资料，前端可以直接合并刷新界面（birthday 同样格式化成 YYYY-MM-DD）
         const [updated] = await pool.query(
-            "SELECT id, username, phone, nickname, avatar, gender, DATE_FORMAT(birthday, '%Y-%m-%d') AS birthday, email, create_time FROM user WHERE id = ?",
+            "SELECT id, username, phone, nickname, avatar, gender, CONVERT(char(10), birthday, 23) AS birthday, email, create_time FROM [user] WHERE id = ?",
             [userId]
         );
         res.json({ code: 200, message: '修改成功', data: updated[0] });
@@ -281,11 +280,11 @@ router.put('/password', auth, async (req, res) => {
             return res.json({ code: 400, message: '旧密码和新密码不能为空', data: null });
         }
         // 验证旧密码
-        const [users] = await pool.query('SELECT password FROM user WHERE id = ?', [req.user.userId]);
+        const [users] = await pool.query('SELECT password FROM [user] WHERE id = ?', [req.user.userId]);
         if (users[0].password !== md5(oldPassword)) {
             return res.json({ code: 400, message: '旧密码错误', data: null });
         }
-        await pool.query('UPDATE user SET password = ? WHERE id = ?', [md5(newPassword), req.user.userId]);
+        await pool.query('UPDATE [user] SET password = ? WHERE id = ?', [md5(newPassword), req.user.userId]);
         res.json({ code: 200, message: '密码修改成功', data: null });
     } catch (err) {
         console.error('修改密码失败:', err);

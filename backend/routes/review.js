@@ -50,10 +50,10 @@ router.get('/product/:productId', async (req, res) => {
         const offset = (parseInt(page) - 1) * parseInt(size);
         const [rows] = await pool.query(
             `SELECT r.*, u.nickname, u.avatar
-             FROM review r LEFT JOIN user u ON r.user_id = u.id
+             FROM review r LEFT JOIN [user] u ON r.user_id = u.id
              WHERE r.product_id = ? AND r.deleted = 0 AND r.is_audited = 1
-             ORDER BY r.create_time DESC LIMIT ? OFFSET ?`,
-            [req.params.productId, parseInt(size), offset]
+             ORDER BY r.create_time DESC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`,
+            [req.params.productId, offset, parseInt(size)]
         );
         // 获取每个评价的追评
         for (const review of rows) {
@@ -90,8 +90,8 @@ router.get('/my', auth, async (req, res) => {
             `SELECT r.*, p.name AS product_name, p.cover_image
              FROM review r JOIN product p ON r.product_id = p.id
              WHERE r.user_id = ? AND r.deleted = 0
-             ORDER BY r.create_time DESC LIMIT ? OFFSET ?`,
-            [req.user.userId, parseInt(size), offset]
+             ORDER BY r.create_time DESC OFFSET ? ROWS FETCH NEXT ? ROWS ONLY`,
+            [req.user.userId, offset, parseInt(size)]
         );
         const [[{ total }]] = await pool.query('SELECT COUNT(*) AS total FROM review WHERE user_id = ? AND deleted = 0', [req.user.userId]);
         res.json({ code: 200, message: 'success', data: { total, page: parseInt(page), records: rows } });
